@@ -37,7 +37,8 @@ function publicMember(member) {
   return {
     id: member.id,
     firstName: member.firstName,
-    lastInitial: member.lastInitial
+    lastInitial: member.lastInitial,
+    travelMode: member.travelMode === 'direct' ? 'direct' : 'carpool'
   };
 }
 
@@ -124,6 +125,12 @@ async function requireMember(req, context) {
   return member;
 }
 
+function ensureCarpoolMode(member) {
+  if (member.travelMode === 'direct') {
+    throw httpError(409, 'DIRECT_MODE', 'Vous avez choisi de vous rendre directement sur place.');
+  }
+}
+
 function serializeTrips(trips, allTrips, members, viewer) {
   return trips.map((trip) => {
     const passengers = trip.passengers
@@ -161,6 +168,20 @@ function serializeTrips(trips, allTrips, members, viewer) {
   });
 }
 
+function serializeStats(members, trips) {
+  const driverIds = new Set(trips.map((trip) => trip.driverId));
+  const passengerIds = new Set(
+    trips.flatMap((trip) => trip.passengers.map((passenger) => passenger.memberId))
+  );
+  return {
+    participants: members.length,
+    direct: members.filter((member) => member.travelMode === 'direct').length,
+    carpool: members.filter((member) => member.travelMode !== 'direct').length,
+    drivers: driverIds.size,
+    passengers: passengerIds.size
+  };
+}
+
 async function handleApi(req, res, url, context) {
   const { pathname } = url;
   if (pathname === '/api/health' && req.method === 'GET') {
@@ -170,6 +191,13 @@ async function handleApi(req, res, url, context) {
   if (pathname === '/api/session' && req.method === 'GET') {
     const member = await currentMember(req, context);
     sendJson(res, 200, { member: publicMember(member) });
+    return;
+  }
+  if (pathname === '/api/member' && req.method === 'PATCH') {
+    const member = await requireMember(req, context);
+    const body = await readJson(req);
+    const updated = await context.store.updateMemberTravelMode(member.id, body.travelMode);
+    sendJson(res, 200, { member: publicMember(updated) });
     return;
   }
   if (pathname === '/api/auth' && req.method === 'POST') {
@@ -216,6 +244,7 @@ async function handleApi(req, res, url, context) {
       throw httpError(400, 'INVALID_PERIOD', 'La période du filtre est invalide.');
     }
     const allTrips = await context.store.listTrips();
+    const allMembers = await context.store.listMembers();
     const trips = allTrips
       .filter((trip) => !date || trip.date === date)
       .filter((trip) => !period || trip.period === period)
@@ -232,11 +261,15 @@ async function handleApi(req, res, url, context) {
         [...memberIds].map(async (memberId) => [memberId, await context.store.getMember(memberId)])
       )
     );
-    sendJson(res, 200, { trips: serializeTrips(trips, allTrips, members, viewer) });
+    sendJson(res, 200, {
+      trips: serializeTrips(trips, allTrips, members, viewer),
+      stats: serializeStats(allMembers, allTrips)
+    });
     return;
   }
   if (pathname === '/api/trips' && req.method === 'POST') {
     const member = await requireMember(req, context);
+    ensureCarpoolMode(member);
     const body = await readJson(req);
     const input = validateTripInput(body);
     const trip = await context.store.createTrip({ ...input, driverId: member.id });
@@ -248,6 +281,7 @@ async function handleApi(req, res, url, context) {
     const member = await requireMember(req, context);
     const tripId = decodeURIComponent(tripAction[1]);
     if (tripAction[2] === 'join') {
+      ensureCarpoolMode(member);
       await context.store.joinTrip(tripId, member.id);
     } else {
       await context.store.leaveTrip(tripId, member.id);

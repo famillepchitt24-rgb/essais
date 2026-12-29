@@ -22,7 +22,10 @@ export class Store {
     try {
       const saved = JSON.parse(await readFile(filePath, 'utf8'));
       store.data = {
-        members: Array.isArray(saved.members) ? saved.members : [],
+        members: (Array.isArray(saved.members) ? saved.members : []).map((member) => ({
+          travelMode: 'carpool',
+          ...member
+        })),
         trips: Array.isArray(saved.trips) ? saved.trips : []
       };
     } catch (cause) {
@@ -60,6 +63,25 @@ export class Store {
     return member ? structuredClone(member) : null;
   }
 
+  async listMembers() {
+    return structuredClone(this.data.members);
+  }
+
+  updateMemberTravelMode(memberId, travelMode) {
+    return this.exclusive(async () => {
+      if (!['direct', 'carpool'].includes(travelMode)) {
+        throw error(400, 'INVALID_TRAVEL_MODE', 'Choisissez le déplacement direct ou le covoiturage.');
+      }
+      const member = this.data.members.find((item) => item.id === memberId);
+      if (!member) {
+        throw error(404, 'MEMBER_NOT_FOUND', 'Ce participant n’existe pas.');
+      }
+      member.travelMode = travelMode;
+      await this.persist();
+      return structuredClone(member);
+    });
+  }
+
   registerMember(input) {
     return this.exclusive(async () => {
       const existing = await this.findMember(input.firstName, input.lastInitial);
@@ -70,6 +92,7 @@ export class Store {
         id: randomUUID(),
         firstName: input.firstName.trim(),
         lastInitial: input.lastInitial.trim().toLocaleUpperCase('fr-FR'),
+        travelMode: 'carpool',
         createdAt: new Date().toISOString()
       };
       this.data.members.push(member);

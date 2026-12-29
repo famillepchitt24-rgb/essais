@@ -12,11 +12,16 @@ test('les adhérents et les trajets sont persistés sur le disque', async () => 
     const store = await Store.open(file);
     const member = await store.registerMember({ firstName: 'Alice', lastInitial: 'd' });
     assert.equal(member.lastInitial, 'D');
+    assert.equal(member.travelMode, 'carpool');
+    const updated = await store.updateMemberTravelMode(member.id, 'direct');
+    assert.equal(updated.travelMode, 'direct');
     const found = await store.findMember('alice', 'D');
     assert.equal(found.id, member.id);
     const date = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const trip = await store.createTrip({ driverId: member.id, date, period: 'morning', seats: 2 });
     const reopened = await Store.open(file);
+    const reopenedMember = await reopened.getMember(member.id);
+    assert.equal(reopenedMember.travelMode, 'direct');
     const trips = await reopened.listTrips();
     assert.equal(trips.length, 1);
     assert.equal(trips[0].id, trip.id);

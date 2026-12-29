@@ -1,4 +1,4 @@
-const cacheName = 'covoiturage-club-v2';
+const cacheName = 'covoiturage-club-v3';
 const assets = [
   '/',
   '/index.html',

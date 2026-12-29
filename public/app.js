@@ -1,6 +1,7 @@
 const state = {
   member: null,
-  trips: []
+  trips: [],
+  travelMode: 'carpool'
 };
 
 const elements = {
@@ -20,6 +21,10 @@ const elements = {
   filterPeriod: document.getElementById('filter-period'),
   clearFilters: document.getElementById('clear-filters'),
   tripsList: document.getElementById('trips-list'),
+  statsParticipants: document.getElementById('stats-participants'),
+  statsDirect: document.getElementById('stats-direct'),
+  statsCarpool: document.getElementById('stats-carpool'),
+  statsRoles: document.getElementById('stats-roles'),
   status: document.getElementById('status')
 };
 
@@ -70,6 +75,14 @@ function showView(member) {
   elements.appView.hidden = !member;
   elements.memberBar.hidden = !member;
   elements.memberName.textContent = member ? `${member.firstName} ${member.lastInitial}.` : '';
+  if (member) {
+    const mode = member.travelMode === 'direct' ? 'direct' : 'carpool';
+    const input = elements.travelModeInputs.find((item) => item.value === mode);
+    if (input) {
+      input.checked = true;
+    }
+    applyTravelMode(mode, true);
+  }
 }
 
 function selectedTravelMode() {
@@ -77,6 +90,7 @@ function selectedTravelMode() {
 }
 
 function applyTravelMode(mode, persist = false) {
+  state.travelMode = mode;
   const direct = mode === 'direct';
   elements.tripFormCard.hidden = direct;
   elements.tripsCard.hidden = direct;
@@ -106,10 +120,20 @@ function initTravelMode() {
   applyTravelMode(selectedTravelMode());
   elements.travelModeInputs.forEach((input) => {
     input.addEventListener('change', async () => {
-      applyTravelMode(input.value, true);
-      if (input.value === 'carpool' && state.member) {
-        await loadTrips();
+      const previousMode = state.travelMode;
+      const mode = input.value;
+      applyTravelMode(mode, true);
+      try {
+        await api('/api/member', {
+          method: 'PATCH',
+          body: JSON.stringify({ travelMode: mode })
+        });
+      } catch (error) {
+        applyTravelMode(previousMode, true);
+        setStatus(error.message, 'error');
+        return;
       }
+      await loadTrips();
     });
   });
 }
@@ -244,6 +268,16 @@ function renderTrips() {
   }
 }
 
+function renderStats(stats) {
+  if (!stats) {
+    return;
+  }
+  elements.statsParticipants.textContent = stats.participants;
+  elements.statsDirect.textContent = stats.direct;
+  elements.statsCarpool.textContent = stats.carpool;
+  elements.statsRoles.textContent = `Conducteurs : ${stats.drivers} · Passagers : ${stats.passengers}`;
+}
+
 async function loadTrips() {
   if (!state.member) {
     return;
@@ -259,6 +293,7 @@ async function loadTrips() {
     const data = await api(`/api/trips${params.size ? `?${params}` : ''}`);
     state.trips = data.trips;
     renderTrips();
+    renderStats(data.stats);
   } catch (error) {
     setStatus(error.message, 'error');
     if (error.code === 'AUTH_REQUIRED') {
@@ -285,9 +320,7 @@ function bindEvents() {
       elements.loginForm.reset();
       showView(data.member);
       setStatus(`Bonjour ${data.member.firstName}, votre espace est prêt.`);
-      if (selectedTravelMode() === 'carpool') {
-        await loadTrips();
-      }
+      await loadTrips();
     } catch (error) {
       setStatus(error.message, 'error');
     } finally {
@@ -339,7 +372,7 @@ async function init() {
   try {
     const data = await api('/api/session');
     showView(data.member);
-    if (data.member && selectedTravelMode() === 'carpool') {
+    if (data.member) {
       await loadTrips();
     }
   } catch (error) {

@@ -83,6 +83,9 @@ test('l’application privée et ses fichiers PWA sont servis', async () => {
     assert.match(response.data, /Je vais directement sur place/);
     assert.match(response.data, /Je fais du covoiturage/);
     assert.match(response.data, /id="trip-form-card"/);
+    assert.match(response.data, /id="stats-card"/);
+    assert.match(response.data, /id="stats-direct"/);
+    assert.match(response.data, /id="stats-carpool"/);
     response = await client.request('/manifest.webmanifest');
     assert.equal(response.status, 200);
     for (const icon of response.data.icons) {
@@ -148,6 +151,34 @@ test('les conducteurs et voyageurs gèrent les places selon les règles du club'
     assert.equal(response.status, 200);
     response = await alice.request('/api/trips');
     assert.equal(response.data.trips.find((trip) => trip.id === tripId).availableSeats, 1);
+    response = await bob.request('/api/member', {
+      method: 'PATCH',
+      body: JSON.stringify({ travelMode: 'direct' })
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.data.member.travelMode, 'direct');
+    response = await bob.request('/api/trips');
+    assert.deepEqual(response.data.stats, {
+      participants: 4,
+      direct: 1,
+      carpool: 3,
+      drivers: 2,
+      passengers: 1
+    });
+    response = await bob.request('/api/trips', {
+      method: 'POST',
+      body: JSON.stringify({ date, period: 'morning', seats: 2 })
+    });
+    assert.equal(response.status, 409);
+    assert.equal(response.data.error, 'DIRECT_MODE');
+    response = await bob.request(`/api/trips/${daveTripId}/join`, { method: 'POST' });
+    assert.equal(response.status, 409);
+    assert.equal(response.data.error, 'DIRECT_MODE');
+    response = await bob.request('/api/member', {
+      method: 'PATCH',
+      body: JSON.stringify({ travelMode: 'carpool' })
+    });
+    assert.equal(response.status, 200);
     response = await dave.request(`/api/trips/${tripId}`, { method: 'DELETE' });
     assert.equal(response.status, 403);
     response = await alice.request(`/api/trips/${tripId}`, { method: 'DELETE' });

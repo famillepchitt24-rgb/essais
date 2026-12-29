@@ -1,0 +1,293 @@
+<?php
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+final class Covoiturage_Club_DB
+{
+    private $wpdb;
+
+    public function __construct($wpdb)
+    {
+        $this->wpdb = $wpdb;
+    }
+
+    private function table($name)
+    {
+        return $this->wpdb->prefix . 'covoiturage_' . $name;
+    }
+
+    public function create_tables()
+    {
+        $charset_collate = $this->wpdb->get_charset_collate();
+        $members = $this->table('members');
+        $trips = $this->table('trips');
+        $passengers = $this->table('passengers');
+
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+
+        dbDelta("CREATE TABLE $members (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            first_name varchar(30) NOT NULL,
+            last_initial varchar(1) NOT NULL,
+            travel_mode varchar(10) NOT NULL DEFAULT 'carpool',
+            created_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY name_initial (first_name,last_initial)
+        ) $charset_collate;");
+
+        dbDelta("CREATE TABLE $trips (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            driver_id bigint(20) unsigned NOT NULL,
+            trip_date date NOT NULL,
+            period varchar(10) NOT NULL,
+            seats tinyint(2) unsigned NOT NULL,
+            created_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            KEY driver_date (driver_id,trip_date),
+            KEY trip_date (trip_date)
+        ) $charset_collate;");
+
+        dbDelta("CREATE TABLE $passengers (
+            trip_id bigint(20) unsigned NOT NULL,
+            member_id bigint(20) unsigned NOT NULL,
+            created_at datetime NOT NULL,
+            PRIMARY KEY  (trip_id,member_id),
+            KEY member_id (member_id)
+        ) $charset_collate;");
+    }
+
+    public function find_member($first_name, $last_initial)
+    {
+        $table = $this->table('members');
+        return $this->wpdb->get_row(
+            $this->wpdb->prepare(
+                "SELECT * FROM $table WHERE first_name = %s AND last_initial = %s LIMIT 1",
+                $first_name,
+                $last_initial
+            ),
+            ARRAY_A
+        );
+    }
+
+    public function get_member($member_id)
+    {
+        $table = $this->table('members');
+        return $this->wpdb->get_row(
+            $this->wpdb->prepare("SELECT * FROM $table WHERE id = %d LIMIT 1", $member_id),
+            ARRAY_A
+        );
+    }
+
+    public function create_member($first_name, $last_initial)
+    {
+        $table = $this->table('members');
+        $this->wpdb->insert(
+            $table,
+            array(
+                'first_name' => $first_name,
+                'last_initial' => $last_initial,
+                'travel_mode' => 'carpool',
+                'created_at' => current_time('mysql'),
+            )
+        );
+
+        if (!$this->wpdb->insert_id) {
+            return new WP_Error('DB_ERROR', 'Impossible de créer le participant.');
+        }
+
+        return $this->get_member($this->wpdb->insert_id);
+    }
+
+    public function update_travel_mode($member_id, $travel_mode)
+    {
+        $table = $this->table('members');
+        $this->wpdb->update(
+            $table,
+            array('travel_mode' => $travel_mode),
+            array('id' => $member_id),
+            array('%s'),
+            array('%d')
+        );
+        return $this->get_member($member_id);
+    }
+
+    public function list_members()
+    {
+        $table = $this->table('members');
+        return $this->wpdb->get_results("SELECT * FROM $table ORDER BY created_at ASC", ARRAY_A);
+    }
+
+    public function get_trip($trip_id)
+    {
+        $table = $this->table('trips');
+        return $this->wpdb->get_row(
+            $this->wpdb->prepare("SELECT * FROM $table WHERE id = %d LIMIT 1", $trip_id),
+            ARRAY_A
+        );
+    }
+
+    public function list_trips()
+    {
+        $table = $this->table('trips');
+        return $this->wpdb->get_results("SELECT * FROM $table ORDER BY trip_date ASC, created_at ASC", ARRAY_A);
+    }
+
+    public function get_driver($trip)
+    {
+        return $this->get_member((int) $trip['driver_id']);
+    }
+
+    public function get_passengers($trip_id)
+    {
+        $trips = $this->table('trips');
+        $passengers = $this->table('passengers');
+        $members = $this->table('members');
+        return $this->wpdb->get_results(
+            $this->wpdb->prepare(
+                "SELECT m.* FROM $passengers p INNER JOIN $members m ON m.id = p.member_id WHERE p.trip_id = %d ORDER BY p.created_at ASC",
+                $trip_id
+            ),
+            ARRAY_A
+        );
+    }
+
+    public function trip_has_conflict($member_id, $date, $exclude_trip_id = 0)
+    {
+        $trips = $this->table('trips');
+        $passengers = $this->table('passengers');
+        $sql = $this->wpdb->prepare(
+            "SELECT t.id FROM $trips t LEFT JOIN $passengers p ON p.trip_id = t.id WHERE t.trip_date = %s AND t.id != %d AND (t.driver_id = %d OR p.member_id = %d) LIMIT 1",
+            $date,
+            $exclude_trip_id,
+            $member_id,
+            $member_id
+        );
+        return (bool) $this->wpdb->get_var($sql);
+    }
+
+    public function create_trip($driver_id, $date, $period, $seats)
+    {
+        if ($this->trip_has_conflict($driver_id, $date)) {
+            return new WP_Error('ALREADY_BOOKED', 'Vous avez déjà un trajet ou une place réservée à cette date.');
+        }
+
+        $table = $this->table('trips');
+        $this->wpdb->insert(
+            $table,
+            array(
+                'driver_id' => $driver_id,
+                'trip_date' => $date,
+                'period' => $period,
+                'seats' => $seats,
+                'created_at' => current_time('mysql'),
+            )
+        );
+
+        if (!$this->wpdb->insert_id) {
+            return new WP_Error('DB_ERROR', 'Impossible de créer le trajet.');
+        }
+
+        return $this->get_trip($this->wpdb->insert_id);
+    }
+
+    public function join_trip($trip_id, $member_id)
+    {
+        $trip = $this->get_trip($trip_id);
+        if (!$trip) {
+            return new WP_Error('TRIP_NOT_FOUND', 'Ce trajet n’existe pas.');
+        }
+        if ((int) $trip['driver_id'] === (int) $member_id) {
+            return new WP_Error('OWN_TRIP', 'Vous êtes le conducteur de ce trajet.');
+        }
+        if ($trip['trip_date'] < current_time('Y-m-d')) {
+            return new WP_Error('TRIP_PAST', 'Ce trajet est déjà passé.');
+        }
+
+        $passengers = $this->table('passengers');
+        $existing = $this->wpdb->get_var(
+            $this->wpdb->prepare(
+                "SELECT 1 FROM $passengers WHERE trip_id = %d AND member_id = %d LIMIT 1",
+                $trip_id,
+                $member_id
+            )
+        );
+        if ($existing) {
+            return new WP_Error('ALREADY_JOINED', 'Vous avez déjà réservé cette place.');
+        }
+
+        $count = (int) $this->wpdb->get_var(
+            $this->wpdb->prepare("SELECT COUNT(*) FROM $passengers WHERE trip_id = %d", $trip_id)
+        );
+        if ($count >= (int) $trip['seats']) {
+            return new WP_Error('TRIP_FULL', 'Ce trajet est complet.');
+        }
+        if ($this->trip_has_conflict($member_id, $trip['trip_date'], $trip_id)) {
+            return new WP_Error('ALREADY_BOOKED', 'Vous avez déjà un trajet ou une place réservée à cette date.');
+        }
+
+        $this->wpdb->insert(
+            $passengers,
+            array(
+                'trip_id' => $trip_id,
+                'member_id' => $member_id,
+                'created_at' => current_time('mysql'),
+            )
+        );
+
+        if (!$this->wpdb->rows_affected) {
+            return new WP_Error('DB_ERROR', 'Impossible de réserver la place.');
+        }
+        return true;
+    }
+
+    public function leave_trip($trip_id, $member_id)
+    {
+        $passengers = $this->table('passengers');
+        $this->wpdb->delete(
+            $passengers,
+            array('trip_id' => $trip_id, 'member_id' => $member_id),
+            array('%d', '%d')
+        );
+        if (!$this->wpdb->rows_affected) {
+            return new WP_Error('NOT_JOINED', 'Vous n’avez pas réservé cette place.');
+        }
+        return true;
+    }
+
+    public function delete_trip($trip_id, $member_id)
+    {
+        $trip = $this->get_trip($trip_id);
+        if (!$trip) {
+            return new WP_Error('TRIP_NOT_FOUND', 'Ce trajet n’existe pas.');
+        }
+        if ((int) $trip['driver_id'] !== (int) $member_id) {
+            return new WP_Error('FORBIDDEN', 'Seul le conducteur peut annuler ce trajet.');
+        }
+
+        $passengers = $this->table('passengers');
+        $trips = $this->table('trips');
+        $this->wpdb->delete($passengers, array('trip_id' => $trip_id), array('%d'));
+        $this->wpdb->delete($trips, array('id' => $trip_id), array('%d'));
+        return true;
+    }
+
+    public function get_stats()
+    {
+        $members = $this->table('members');
+        $trips = $this->table('trips');
+        $passengers = $this->table('passengers');
+        $total = (int) $this->wpdb->get_var("SELECT COUNT(*) FROM $members");
+        $direct = (int) $this->wpdb->get_var(
+            $this->wpdb->prepare("SELECT COUNT(*) FROM $members WHERE travel_mode = %s", 'direct')
+        );
+
+        return array(
+            'participants' => $total,
+            'direct' => $direct,
+            'carpool' => $total - $direct,
+            'drivers' => (int) $this->wpdb->get_var("SELECT COUNT(DISTINCT driver_id) FROM $trips"),
+            'passengers' => (int) $this->wpdb->get_var("SELECT COUNT(DISTINCT member_id) FROM $passengers"),
+        );
+    }
+}

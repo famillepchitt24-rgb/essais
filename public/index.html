@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#174a3c">
+    <meta name="description" content="Application privée de covoiturage pour les adhérents du club.">
+    <title>Covoiturage du club</title>
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/icon-192.png">
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" type="module"></script>
+  </head>
+  <body>
+    <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="icon-car" viewBox="0 0 64 40">
+        <path d="M7 23 11 13c1.5-3.5 4-5 8-5h26c4 0 6.5 1.5 8.5 5l5 10v9h-7v-4H14v4H7v-9Z" fill="currentColor"/>
+        <path d="M17 13h30l4 8H13l4-8Z" fill="#fff" opacity=".85"/>
+        <circle cx="18" cy="25" r="4" fill="currentColor"/>
+        <circle cx="46" cy="25" r="4" fill="currentColor"/>
+        <circle cx="18" cy="25" r="1.5" fill="#fff"/>
+        <circle cx="46" cy="25" r="1.5" fill="#fff"/>
+      </symbol>
+    </svg>
+    <header class="site-header">
+      <div class="brand">
+        <svg class="brand-car" aria-hidden="true"><use href="#icon-car"></use></svg>
+        <div>
+          <p class="eyebrow">Espace adhérents</p>
+          <h1>Covoiturage du club</h1>
+        </div>
+      </div>
+      <div id="member-bar" class="member-bar" hidden>
+        <span id="member-name"></span>
+        <button id="logout-button" class="button button-quiet" type="button">Se déconnecter</button>
+      </div>
+    </header>
+    <main class="container">
+      <p id="status" class="status" role="status" aria-live="polite" hidden></p>
+      <section id="login-view" class="card auth-card" aria-labelledby="login-title">
+        <p class="eyebrow">Application privée</p>
+        <h2 id="login-title">Accès adhérents</h2>
+        <p class="intro">Réservé aux adhérents du club. Demandez le code d’accès à l’organisateur, puis indiquez votre prénom et l’initiale de votre nom.</p>
+        <form id="login-form" class="form-grid">
+          <div class="field">
+            <label for="access-code">Code d’accès du club</label>
+            <input id="access-code" name="accessCode" type="password" autocomplete="current-password" required>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="first-name">Prénom</label>
+              <input id="first-name" name="firstName" type="text" autocomplete="given-name" maxlength="30" required>
+            </div>
+            <div class="field initial-field">
+              <label for="last-initial">Initiale du nom</label>
+              <input id="last-initial" name="lastInitial" type="text" autocomplete="off" maxlength="1" required>
+            </div>
+          </div>
+          <button class="button button-primary" type="submit">Entrer</button>
+        </form>
+      </section>
+      <div id="app-view" hidden>
+        <section class="card" aria-labelledby="trip-form-title">
+          <p class="eyebrow">Offrir une place</p>
+          <h2 id="trip-form-title">Proposer un trajet</h2>
+          <form id="trip-form" class="trip-form">
+            <div class="field">
+              <label for="trip-date">Date</label>
+              <input id="trip-date" name="date" type="date" required>
+            </div>
+            <div class="field">
+              <label for="trip-period">Période</label>
+              <select id="trip-period" name="period">
+                <option value="morning">Matin</option>
+                <option value="full_day">Journée</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="trip-seats">Places voyageur</label>
+              <select id="trip-seats" name="seats">
+                <option value="2">2 places</option>
+                <option value="3">3 places</option>
+                <option value="4">4 places</option>
+              </select>
+              <small>Le conducteur est indiqué séparément.</small>
+            </div>
+            <button class="button button-primary" type="submit">Publier le trajet</button>
+          </form>
+        </section>
+        <section class="card" aria-labelledby="trips-title">
+          <p class="eyebrow">Trajets du club</p>
+          <h2 id="trips-title">Places à pourvoir</h2>
+          <div class="filters">
+            <div class="field">
+              <label for="filter-date">Filtrer par date</label>
+              <input id="filter-date" type="date">
+            </div>
+            <div class="field">
+              <label for="filter-period">Filtrer par période</label>
+              <select id="filter-period">
+                <option value="">Toutes les périodes</option>
+                <option value="morning">Matin</option>
+                <option value="full_day">Journée</option>
+              </select>
+            </div>
+            <button id="clear-filters" class="button button-quiet" type="button">Effacer les filtres</button>
+          </div>
+          <div class="legend" aria-label="Légende des places">
+            <span><svg class="car car-driver" aria-hidden="true"><use href="#icon-car"></use></svg>Conducteur</span>
+            <span><svg class="car car-occupied" aria-hidden="true"><use href="#icon-car"></use></svg>Place occupée</span>
+            <span><svg class="car car-available" aria-hidden="true"><use href="#icon-car"></use></svg>Place disponible</span>
+          </div>
+          <div id="trips-list" class="trips-list"></div>
+        </section>
+      </div>
+    </main>
+    <footer class="site-footer">Application privée du club · Données partagées entre adhérents</footer>
+    <noscript>Activez JavaScript pour utiliser l’application de covoiturage.</noscript>
+  </body>
+</html>

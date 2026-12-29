@@ -6,6 +6,10 @@ const state = {
 const elements = {
   loginView: document.getElementById('login-view'),
   appView: document.getElementById('app-view'),
+  travelModeInputs: [...document.querySelectorAll('input[name="travelMode"]')],
+  tripFormCard: document.getElementById('trip-form-card'),
+  tripsCard: document.getElementById('trips-card'),
+  travelModeMessage: document.getElementById('travel-mode-message'),
   memberBar: document.getElementById('member-bar'),
   memberName: document.getElementById('member-name'),
   loginForm: document.getElementById('login-form'),
@@ -66,6 +70,48 @@ function showView(member) {
   elements.appView.hidden = !member;
   elements.memberBar.hidden = !member;
   elements.memberName.textContent = member ? `${member.firstName} ${member.lastInitial}.` : '';
+}
+
+function selectedTravelMode() {
+  return elements.travelModeInputs.find((input) => input.checked)?.value || 'carpool';
+}
+
+function applyTravelMode(mode, persist = false) {
+  const direct = mode === 'direct';
+  elements.tripFormCard.hidden = direct;
+  elements.tripsCard.hidden = direct;
+  elements.travelModeMessage.textContent = direct
+    ? 'Vous vous rendez directement sur place. Les trajets de covoiturage sont masqués.'
+    : 'Vous pouvez proposer un trajet ou réserver une place.';
+  if (persist) {
+    try {
+      localStorage.setItem('covoiturageTravelMode', mode);
+    } catch {
+      return;
+    }
+  }
+}
+
+function initTravelMode() {
+  let mode = 'carpool';
+  try {
+    mode = localStorage.getItem('covoiturageTravelMode') || mode;
+  } catch {
+    mode = 'carpool';
+  }
+  const savedInput = elements.travelModeInputs.find((input) => input.value === mode);
+  if (savedInput) {
+    savedInput.checked = true;
+  }
+  applyTravelMode(selectedTravelMode());
+  elements.travelModeInputs.forEach((input) => {
+    input.addEventListener('change', async () => {
+      applyTravelMode(input.value, true);
+      if (input.value === 'carpool' && state.member) {
+        await loadTrips();
+      }
+    });
+  });
 }
 
 function formatDate(value) {
@@ -228,6 +274,7 @@ function localToday() {
 
 function bindEvents() {
   elements.tripDate.min = localToday();
+  initTravelMode();
   elements.loginForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     const button = elements.loginForm.querySelector('button[type="submit"]');
@@ -238,7 +285,9 @@ function bindEvents() {
       elements.loginForm.reset();
       showView(data.member);
       setStatus(`Bonjour ${data.member.firstName}, votre espace est prêt.`);
-      await loadTrips();
+      if (selectedTravelMode() === 'carpool') {
+        await loadTrips();
+      }
     } catch (error) {
       setStatus(error.message, 'error');
     } finally {
@@ -290,7 +339,7 @@ async function init() {
   try {
     const data = await api('/api/session');
     showView(data.member);
-    if (data.member) {
+    if (data.member && selectedTravelMode() === 'carpool') {
       await loadTrips();
     }
   } catch (error) {

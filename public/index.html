@@ -61,7 +61,28 @@
         </form>
       </section>
       <div id="app-view" hidden>
-        <section class="card" aria-labelledby="trip-form-title">
+        <section class="card mode-card" aria-labelledby="travel-mode-title">
+          <p class="eyebrow">Votre déplacement</p>
+          <h2 id="travel-mode-title">Comment allez-vous sur place ?</h2>
+          <div class="mode-options" role="radiogroup" aria-labelledby="travel-mode-title">
+            <label class="mode-option">
+              <input type="radio" name="travelMode" value="direct">
+              <span class="mode-option-content">
+                <span class="mode-option-title">Je vais directement sur place</span>
+                <span class="mode-option-description">Je n’ai pas besoin de covoiturage.</span>
+              </span>
+            </label>
+            <label class="mode-option">
+              <input type="radio" name="travelMode" value="carpool" checked>
+              <span class="mode-option-content">
+                <span class="mode-option-title">Je fais du covoiturage</span>
+                <span class="mode-option-description">Je propose ou je réserve une place.</span>
+              </span>
+            </label>
+          </div>
+          <p id="travel-mode-message" class="mode-message" role="status">Vous pouvez proposer un trajet ou réserver une place.</p>
+        </section>
+        <section id="trip-form-card" class="card" aria-labelledby="trip-form-title">
           <p class="eyebrow">Offrir une place</p>
           <h2 id="trip-form-title">Proposer un trajet</h2>
           <form id="trip-form" class="trip-form">
@@ -88,7 +109,7 @@
             <button class="button button-primary" type="submit">Publier le trajet</button>
           </form>
         </section>
-        <section class="card" aria-labelledby="trips-title">
+        <section id="trips-card" class="card" aria-labelledby="trips-title">
           <p class="eyebrow">Trajets du club</p>
           <h2 id="trips-title">Places à pourvoir</h2>
           <div class="filters">

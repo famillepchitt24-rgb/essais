@@ -6,6 +6,7 @@ PWA privée pour organiser les trajets des adhérents d’un club. Elle fonction
 
 - Accès réservé aux adhérents avec un code d’accès commun.
 - Profil limité au prénom et à l’initiale du nom.
+- Choix entre déplacement direct sur place et covoiturage, mémorisé sur le téléphone.
 - Publication d’un trajet pour le matin ou la journée.
 - Choix de 2 à 4 places voyageur, en plus du conducteur.
 - Indicateurs visuels du conducteur, des places occupées et des places disponibles.

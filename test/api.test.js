@@ -80,6 +80,9 @@ test('l’application privée et ses fichiers PWA sont servis', async () => {
     response = await client.request('/');
     assert.equal(response.status, 200);
     assert.match(response.data, /Covoiturage du club/);
+    assert.match(response.data, /Je vais directement sur place/);
+    assert.match(response.data, /Je fais du covoiturage/);
+    assert.match(response.data, /id="trip-form-card"/);
     response = await client.request('/manifest.webmanifest');
     assert.equal(response.status, 200);
     for (const icon of response.data.icons) {

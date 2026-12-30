@@ -35,7 +35,9 @@ Plugin WordPress PHP pour gérer les trajets et les places de covoiturage des ad
 - Bilan des participants et du covoiturage reporté sur les articles d’agenda correspondants.
 - Indicateurs visuels du conducteur et des places.
 - Récapitulatif des participants sur place et en covoiturage.
-- Récapitulatif par date et lieu en bas de la page Covoiturage, exportable en CSV.
+- Récapitulatif compact dans le bloc des trajets, avec détail par date et lieu et export CSV.
+- Choix directement dans chaque carte trajet : direct/covoiturage, disponibilité, proposition de véhicule avec période et nombre de places.
+- Connexion avec initiale du nom demandée uniquement en cas de prénom similaire.
 
 Les réservations sont gérées par période : un adhérent disponible toute la journée peut combiner le matin et l’après-midi sur des véhicules différents, tandis qu’une réservation pour la journée complète est exclusive.
 
@@ -47,7 +49,7 @@ Chaque trajet affiche la destination d’un article publié dont le champ person
 
 Si votre agenda utilise **The Events Calendar**, le plugin lit directement `_EventStartDate` pour la date et `_EventVenueID` pour récupérer le nom du lieu.
 
-Le bloc **Votre déplacement** propose un calendrier de date en tête de bloc. La sélection d’une date affiche automatiquement le lieu de la randonnée et filtre les trajets du club sur cette date. Les articles d’agenda correspondants affichent également le nombre de participants du club et le nombre de personnes en covoiturage pour cette date.
+Chaque randonnée de l’agenda est présentée dans un cadre avec son bilan et un lien vers les trajets du jour sur la page Covoiturage. Les articles d’agenda correspondants affichent également le nombre de participants du club et le nombre de personnes en covoiturage pour cette date.
 
 ## Afficher les chiffres Railway
 

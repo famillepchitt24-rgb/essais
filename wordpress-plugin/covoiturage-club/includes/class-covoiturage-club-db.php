@@ -60,6 +60,15 @@ final class Covoiturage_Club_DB
         ) $charset_collate;");
     }
 
+    public function find_members_by_first_name($first_name)
+    {
+        $table = $this->table('members');
+        return $this->wpdb->get_results(
+            $this->wpdb->prepare("SELECT * FROM $table WHERE first_name = %s ORDER BY last_initial ASC", $first_name),
+            ARRAY_A
+        );
+    }
+
     public function find_member($first_name, $last_initial)
     {
         $table = $this->table('members');

@@ -110,13 +110,20 @@ function covoiturage_club_require_member()
     return $member;
 }
 
+function covoiturage_club_content_url()
+{
+    $pages = get_pages(array('post_status' => 'publish'));
+    foreach ($pages as $page) {
+        if (false !== strpos($page->post_content, '[covoiturage_club]') || false !== strpos($page->post_content, '[covoiturage_railway_stats]')) {
+            return get_permalink($page);
+        }
+    }
+    return home_url('/');
+}
+
 function covoiturage_club_redirect()
 {
-    $url = wp_get_referer();
-    if (!$url) {
-        $url = home_url('/');
-    }
-    wp_safe_redirect($url);
+    wp_safe_redirect(covoiturage_club_content_url());
     exit;
 }
 

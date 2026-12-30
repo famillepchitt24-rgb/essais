@@ -332,6 +332,19 @@
   font-weight: 650;
 }
 
+.cc-day-recap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 10px 0;
+  color: #52746a;
+  font-size: 0.85rem;
+}
+
+.cc-day-recap strong {
+  color: #174a3c;
+}
+
 .cc-seats {
   display: flex;
   flex-wrap: wrap;

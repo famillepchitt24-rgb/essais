@@ -415,6 +415,9 @@ final class Covoiturage_Club_DB
         $trips = $this->table('trips');
         $passengers = $this->table('passengers');
         $participants = (int) $this->wpdb->get_var("SELECT COUNT(*) FROM $members");
+        $direct = (int) $this->wpdb->get_var(
+            $this->wpdb->prepare("SELECT COUNT(*) FROM $members WHERE travel_mode = %s", 'direct')
+        );
         $drivers = (int) $this->wpdb->get_var(
             $this->wpdb->prepare("SELECT COUNT(DISTINCT driver_id) FROM $trips WHERE trip_date = %s AND status = 'active'", $date)
         );
@@ -427,7 +430,9 @@ final class Covoiturage_Club_DB
 
         return array(
             'participants' => $participants,
+            'direct' => $direct,
             'carpool' => $drivers + $passengers_count,
+            'vehicles' => $drivers,
         );
     }
 

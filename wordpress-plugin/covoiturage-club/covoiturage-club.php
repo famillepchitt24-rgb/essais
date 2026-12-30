@@ -229,6 +229,9 @@ function covoiturage_club_handle_post()
         if (!$date_obj || $date_obj->format('Y-m-d') !== $date || $date < current_time('Y-m-d')) {
             covoiturage_club_fail('Choisissez une date valide, aujourd’hui ou plus tard.', 400);
         }
+        if (!covoiturage_club_has_randonnee_event($date)) {
+            covoiturage_club_fail('La création de trajets est limitée aux événements de catégorie Randonnée.', 400);
+        }
         if (!in_array($period, array('morning', 'afternoon', 'full_day'), true) || $seats < 2 || $seats > 4) {
             covoiturage_club_fail('Choisissez une période et entre 2 et 4 places.', 400);
         }
@@ -319,13 +322,30 @@ function covoiturage_club_member_name($member)
     return $member['first_name'] . ($member['last_initial'] !== '' ? ' ' . $member['last_initial'] . '.' : '');
 }
 
-function covoiturage_club_agenda_destination($date)
+function covoiturage_club_is_randonnee_event($post_id)
+{
+    if (get_post_type($post_id) !== 'tribe_events') {
+        return false;
+    }
+    $terms = wp_get_post_terms($post_id, 'tribe_events_cat', array('fields' => 'names'));
+    if (is_wp_error($terms)) {
+        return false;
+    }
+    foreach ($terms as $term) {
+        if (strpos(sanitize_title($term), 'randonnee') === 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function covoiturage_club_has_randonnee_event($date)
 {
     $events = get_posts(
         array(
             'post_type' => 'tribe_events',
             'post_status' => 'publish',
-            'posts_per_page' => 1,
+            'posts_per_page' => -1,
             'meta_query' => array(
                 array(
                     'key' => '_EventStartDate',
@@ -335,8 +355,34 @@ function covoiturage_club_agenda_destination($date)
             ),
         )
     );
-    if (!empty($events)) {
-        return covoiturage_club_event_destination($events[0]->ID);
+    foreach ($events as $event) {
+        if (covoiturage_club_is_randonnee_event($event->ID)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function covoiturage_club_agenda_destination($date)
+{
+    $events = get_posts(
+        array(
+            'post_type' => 'tribe_events',
+            'post_status' => 'publish',
+            'posts_per_page' => -1,
+            'meta_query' => array(
+                array(
+                    'key' => '_EventStartDate',
+                    'value' => $date,
+                    'compare' => 'LIKE',
+                ),
+            ),
+        )
+    );
+    foreach ($events as $event) {
+        if (covoiturage_club_is_randonnee_event($event->ID)) {
+            return covoiturage_club_event_destination($event->ID);
+        }
     }
 
     $date_keys = array('date_randonnee', 'randonnee_date');
@@ -390,6 +436,9 @@ function covoiturage_club_agenda_dates()
         )
     );
     foreach ($events as $event) {
+        if (!covoiturage_club_is_randonnee_event($event->ID)) {
+            continue;
+        }
         $start = get_post_meta($event->ID, '_EventStartDate', true);
         if ($start) {
             $date = substr($start, 0, 10);
@@ -427,7 +476,7 @@ function covoiturage_club_render_trip_choices($member, $date)
             <label for="cc-availability-<?php echo (int) $member['id'] . '-' . esc_attr($date); ?>">Disponibilité</label>
             <select id="cc-availability-<?php echo (int) $member['id'] . '-' . esc_attr($date); ?>" name="availability">
                 <option value="morning" <?php selected($member['availability'], 'morning'); ?>>Matin seulement</option>
-                <option value="afternoon" <?php selected($member['availability'], 'afternoon'); ?>>Soir seulement</option>
+                <option value="afternoon" <?php selected($member['availability'], 'afternoon'); ?>>Après-midi seulement</option>
                 <option value="full_day" <?php selected($member['availability'], 'full_day'); ?>>Journée complète</option>
             </select>
             <button class="cc-button cc-button-quiet" type="submit">Enregistrer mes choix</button>
@@ -438,7 +487,7 @@ function covoiturage_club_render_trip_choices($member, $date)
             <label for="cc-offer-period-<?php echo esc_attr($date); ?>">Période</label>
             <select id="cc-offer-period-<?php echo esc_attr($date); ?>" name="period">
                 <option value="morning">Matin</option>
-                <option value="afternoon">Soir</option>
+                <option value="afternoon">Après-midi</option>
                 <option value="full_day">Journée</option>
             </select>
             <label for="cc-offer-seats-<?php echo esc_attr($date); ?>">Places passagers</label>
@@ -496,11 +545,12 @@ function covoiturage_club_render_trip($trip, $member, $join_trip_id = 0)
     if ($trip['period'] === 'full_day') {
         $period_label = 'Journée';
     } elseif ($trip['period'] === 'afternoon') {
-        $period_label = 'Soir';
+        $period_label = 'Après-midi';
     } else {
         $period_label = 'Matin';
     }
     $destination = covoiturage_club_agenda_destination($trip['trip_date']);
+    $day_stats = $db->get_date_stats($trip['trip_date']);
 
     ob_start();
     ?>
@@ -518,6 +568,11 @@ function covoiturage_club_render_trip($trip, $member, $join_trip_id = 0)
             <?php endif; ?>
         </div>
         <p class="cc-driver-line">Conducteur : <?php echo esc_html($driver_name); ?></p>
+        <div class="cc-day-recap">
+            <span>Participants : <strong><?php echo (int) $day_stats['participants']; ?></strong></span>
+            <span>En covoiturage : <strong><?php echo (int) $day_stats['carpool']; ?></strong></span>
+            <span>Véhicules : <strong><?php echo (int) $day_stats['vehicles']; ?></strong></span>
+        </div>
         <div class="cc-seats">
             <?php echo covoiturage_club_car_icon('driver', 'Conducteur : ' . $driver_name, 'Conducteur'); ?>
             <?php foreach ($passengers as $passenger) : ?>
@@ -693,35 +748,45 @@ function covoiturage_club_recap_rows()
 
 function covoiturage_club_render_recap($rows)
 {
-    $active = 0;
-    $passengers = 0;
-    $available = 0;
-    foreach ($rows as $row) {
-        $active += (int) $row['active'];
-        $passengers += (int) $row['passengers'];
-        $available += (int) $row['available'];
-    }
-
     ob_start();
     ?>
-    <div class="cc-recap-compact">
-        <span><strong><?php echo (int) $active; ?></strong> trajets</span>
-        <span><strong><?php echo (int) $passengers; ?></strong> passagers</span>
-        <span><strong><?php echo (int) $available; ?></strong> places libres</span>
-        <a href="<?php echo esc_url(add_query_arg('covoiturage_export', 'csv')); ?>">CSV</a>
-        <details>
-            <summary>Détail par date et lieu</summary>
-            <ul>
-                <?php foreach ($rows as $row) : ?>
-                    <li>
-                        <?php echo esc_html(date_i18n(get_option('date_format'), strtotime($row['date']))); ?>
-                        — <?php echo esc_html($row['destination'] ? $row['destination'] : 'Non renseigné'); ?> :
-                        <?php echo (int) $row['active']; ?> trajet(s), <?php echo (int) $row['passengers']; ?> passager(s), <?php echo (int) $row['available']; ?> place(s) libre(s)
-                    </li>
-                <?php endforeach; ?>
-            </ul>
-        </details>
-    </div>
+    <section class="cc-card cc-recap-card">
+        <p class="cc-eyebrow">Récapitulatif</p>
+        <h2>Détail par randonnée</h2>
+        <p><a class="cc-button cc-button-quiet" href="<?php echo esc_url(add_query_arg('covoiturage_export', 'csv')); ?>">Exporter en CSV</a></p>
+        <?php if (empty($rows)) : ?>
+            <p>Aucune donnée pour le moment.</p>
+        <?php else : ?>
+            <div class="cc-recap-table-wrap">
+                <table class="cc-recap-table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Lieu</th>
+                            <th>Trajets actifs</th>
+                            <th>Annulés</th>
+                            <th>Conducteurs</th>
+                            <th>Passagers</th>
+                            <th>Places libres</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($rows as $row) : ?>
+                            <tr>
+                                <td><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($row['date']))); ?></td>
+                                <td><?php echo esc_html($row['destination'] ? $row['destination'] : 'Non renseigné'); ?></td>
+                                <td><?php echo (int) $row['active']; ?></td>
+                                <td><?php echo (int) $row['cancelled']; ?></td>
+                                <td><?php echo (int) $row['drivers']; ?></td>
+                                <td><?php echo (int) $row['passengers']; ?></td>
+                                <td><?php echo (int) $row['available']; ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+    </section>
     <?php
     return ob_get_clean();
 }
@@ -792,7 +857,6 @@ function covoiturage_club_shortcode()
         return ob_get_clean();
     }
 
-    $stats = $db->get_stats();
     $trips = $db->list_trips();
     $join_trip_id = isset($_GET['covoiturage_join']) ? absint($_GET['covoiturage_join']) : 0;
     $agenda_dates = covoiturage_club_agenda_dates();
@@ -824,7 +888,6 @@ function covoiturage_club_shortcode()
                 <p class="cc-eyebrow">Trajets du club</p>
                 <h2>Places à pourvoir</h2>
             </div>
-            <?php echo covoiturage_club_render_recap($recap_rows); ?>
         </div>
         <div class="cc-trips-list">
             <?php
@@ -856,7 +919,7 @@ function covoiturage_club_shortcode()
             <?php endif; ?>
         </div>
     </section>
-    <?php echo covoiturage_club_render_stats($stats); ?>
+    <?php echo covoiturage_club_render_recap($recap_rows); ?>
     <?php
     return ob_get_clean();
 }
@@ -937,6 +1000,9 @@ function covoiturage_club_agenda_content($content)
 
     $post_id = get_the_ID();
     if (get_post_type($post_id) === 'tribe_events') {
+        if (!covoiturage_club_is_randonnee_event($post_id)) {
+            return $content;
+        }
         $start = get_post_meta($post_id, '_EventStartDate', true);
         $date = $start ? substr($start, 0, 10) : '';
     } else {
@@ -1209,7 +1275,7 @@ function covoiturage_club_participants_page()
                         <td>
                             <select id="cc-member-availability" name="availability">
                                 <option value="morning" <?php selected($editing['availability'], 'morning'); ?>>Matin seulement</option>
-                                <option value="afternoon" <?php selected($editing['availability'], 'afternoon'); ?>>Soir seulement</option>
+                                <option value="afternoon" <?php selected($editing['availability'], 'afternoon'); ?>>Après-midi seulement</option>
                                 <option value="full_day" <?php selected($editing['availability'], 'full_day'); ?>>Journée complète</option>
                             </select>
                         </td>

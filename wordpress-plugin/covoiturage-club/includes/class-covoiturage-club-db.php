@@ -518,6 +518,7 @@ final class Covoiturage_Club_DB
             'direct' => $direct,
             'carpool' => $drivers + $passengers_count,
             'vehicles' => $drivers,
+            'total_participants' => $drivers + $passengers_count + $direct,
         );
     }
 

@@ -359,7 +359,7 @@ function covoiturage_club_is_randonnee_event($post_id)
         return false;
     }
     foreach ($terms as $term) {
-        if (strpos(sanitize_title($term), 'randonnee') === 0) {
+        if (in_array(sanitize_title($term), array('randonnee', 'randonnees'), true)) {
             return true;
         }
     }
@@ -661,7 +661,7 @@ function covoiturage_club_render_trip($trip, $member, $join_trip_id = 0)
             <?php endif; ?>
         </p>
         <div class="cc-day-recap">
-            <span>Participants : <strong><?php echo (int) $day_stats['participants']; ?></strong></span>
+            <span>Participants totaux : <strong><?php echo (int) $day_stats['total_participants']; ?></strong></span>
             <span>En covoiturage : <strong><?php echo (int) $day_stats['carpool']; ?></strong></span>
             <span>Véhicules : <strong><?php echo (int) $day_stats['vehicles']; ?></strong></span>
         </div>
@@ -827,6 +827,8 @@ function covoiturage_club_recap_rows()
     $rows = array_values($groups);
     foreach ($rows as &$row) {
         $row['drivers'] = count($row['drivers']);
+        $date_stats = $db->get_date_stats($row['date']);
+        $row['total_participants'] = $date_stats['total_participants'];
     }
     unset($row);
 
@@ -855,6 +857,7 @@ function covoiturage_club_render_recap($rows)
                         <tr>
                             <th>Date</th>
                             <th>Lieu</th>
+                            <th>Participants totaux</th>
                             <th>Trajets actifs</th>
                             <th>Annulés</th>
                             <th>Conducteurs</th>
@@ -867,6 +870,7 @@ function covoiturage_club_render_recap($rows)
                             <tr>
                                 <td><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($row['date']))); ?></td>
                                 <td><?php echo esc_html($row['destination'] ? $row['destination'] : 'Non renseigné'); ?></td>
+                                <td><?php echo (int) $row['total_participants']; ?></td>
                                 <td><?php echo (int) $row['active']; ?></td>
                                 <td><?php echo (int) $row['cancelled']; ?></td>
                                 <td><?php echo (int) $row['drivers']; ?></td>
@@ -897,9 +901,9 @@ function covoiturage_club_handle_export()
     header('Content-Disposition: attachment; filename="covoiturage-recap.csv"');
     $output = fopen('php://output', 'w');
     fwrite($output, "\xEF\xBB\xBF");
-    fputcsv($output, array('Date', 'Lieu', 'Trajets actifs', 'Trajets annulés', 'Conducteurs', 'Passagers', 'Places disponibles'));
+    fputcsv($output, array('Date', 'Lieu', 'Participants totaux', 'Trajets actifs', 'Trajets annulés', 'Conducteurs', 'Passagers', 'Places disponibles'));
     foreach ($rows as $row) {
-        fputcsv($output, array($row['date'], $row['destination'], $row['active'], $row['cancelled'], $row['drivers'], $row['passengers'], $row['available']));
+        fputcsv($output, array($row['date'], $row['destination'], $row['total_participants'], $row['active'], $row['cancelled'], $row['drivers'], $row['passengers'], $row['available']));
     }
     fclose($output);
     exit;
@@ -1074,8 +1078,8 @@ function covoiturage_club_render_agenda_stats($date, $stats)
         <h2><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($date))); ?></h2>
         <div class="cc-stats-grid">
             <div class="cc-stat">
-                <span class="cc-stat-value"><?php echo (int) $stats['participants']; ?></span>
-                <span class="cc-stat-label">Participants du club</span>
+                <span class="cc-stat-value"><?php echo (int) $stats['total_participants']; ?></span>
+                <span class="cc-stat-label">Participants totaux</span>
             </div>
             <div class="cc-stat">
                 <span class="cc-stat-value"><?php echo (int) $stats['carpool']; ?></span>

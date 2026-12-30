@@ -28,8 +28,9 @@ Plugin WordPress PHP pour gérer les trajets et les places de covoiturage des ad
 - Disponibilité matin, après-midi ou journée complète par adhérent, avec réservations adaptées aux périodes.
 - Réservation pour une ou deux personnes, désistement et annulation par le conducteur.
 - Destination de la randonnée récupérée dans les articles d’agenda à la date du trajet.
-- Création des trajets limitée aux événements de catégorie **Randonnée**.
+- Création des trajets limitée aux événements de catégorie **Randonnée** ou **Randonnées**, sans autre mot avant ou après.
 - Récapitulatif du jour dans chaque carte : participants, personnes en covoiturage et nombre de véhicules.
+- Total des participants (conducteurs + passagers + participants directs) dans le détail par randonnée, l’export CSV et les pages d’événement.
 - Liste d’attente par date avec le nombre de passagers en attente de voiture, même sans véhicule proposé.
 - Identification du véhicule du dimanche à côté du conducteur : matin, après-midi ou journée.
 - Indicateur du nombre de passagers en attente lorsqu’un conducteur annule son trajet.

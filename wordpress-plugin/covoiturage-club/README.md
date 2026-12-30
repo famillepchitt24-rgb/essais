@@ -35,6 +35,7 @@ Plugin WordPress PHP pour gérer les trajets et les places de covoiturage des ad
 - Bilan des participants et du covoiturage reporté sur les articles d’agenda correspondants.
 - Indicateurs visuels du conducteur et des places.
 - Récapitulatif des participants sur place et en covoiturage.
+- Récapitulatif par date et lieu en bas de la page Covoiturage, exportable en CSV.
 
 Les réservations sont gérées par période : un adhérent disponible toute la journée peut combiner le matin et l’après-midi sur des véhicules différents, tandis qu’une réservation pour la journée complète est exclusive.
 

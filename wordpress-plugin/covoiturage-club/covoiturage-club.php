@@ -540,6 +540,140 @@ function covoiturage_club_render_stats($stats)
     return ob_get_clean();
 }
 
+function covoiturage_club_recap_rows()
+{
+    $db = covoiturage_club_db();
+    $groups = array();
+
+    foreach (covoiturage_club_agenda_dates() as $date) {
+        $destination = covoiturage_club_agenda_destination($date);
+        $key = $date . '|' . $destination;
+        $groups[$key] = array(
+            'date' => $date,
+            'destination' => $destination,
+            'active' => 0,
+            'cancelled' => 0,
+            'drivers' => array(),
+            'passengers' => 0,
+            'available' => 0,
+        );
+    }
+
+    foreach ($db->list_trips() as $trip) {
+        $date = $trip['trip_date'];
+        $destination = covoiturage_club_agenda_destination($date);
+        $key = $date . '|' . $destination;
+        if (!isset($groups[$key])) {
+            $groups[$key] = array(
+                'date' => $date,
+                'destination' => $destination,
+                'active' => 0,
+                'cancelled' => 0,
+                'drivers' => array(),
+                'passengers' => 0,
+                'available' => 0,
+            );
+        }
+
+        if ($trip['status'] === 'cancelled') {
+            $groups[$key]['cancelled']++;
+        } else {
+            $groups[$key]['active']++;
+        }
+        $groups[$key]['drivers'][(int) $trip['driver_id']] = true;
+
+        $occupied = 0;
+        foreach ($db->get_passengers((int) $trip['id']) as $passenger) {
+            $occupied += (int) $passenger['party_size'];
+        }
+        $groups[$key]['passengers'] += $occupied;
+        if ($trip['status'] !== 'cancelled') {
+            $groups[$key]['available'] += max(0, (int) $trip['seats'] - $occupied);
+        }
+    }
+
+    $rows = array_values($groups);
+    foreach ($rows as &$row) {
+        $row['drivers'] = count($row['drivers']);
+    }
+    unset($row);
+
+    usort($rows, function ($a, $b) {
+        $date_compare = strcmp($a['date'], $b['date']);
+        return $date_compare !== 0 ? $date_compare : strcmp($a['destination'], $b['destination']);
+    });
+
+    return $rows;
+}
+
+function covoiturage_club_render_recap($rows)
+{
+    ob_start();
+    ?>
+    <section class="cc-card cc-recap-card">
+        <p class="cc-eyebrow">Récapitulatif</p>
+        <h2>Par date et lieu</h2>
+        <p><a class="cc-button cc-button-quiet" href="<?php echo esc_url(add_query_arg('covoiturage_export', 'csv')); ?>">Exporter en CSV</a></p>
+        <?php if (empty($rows)) : ?>
+            <p>Aucune donnée pour le moment.</p>
+        <?php else : ?>
+            <div class="cc-recap-table-wrap">
+                <table class="cc-recap-table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Lieu</th>
+                            <th>Trajets actifs</th>
+                            <th>Annulés</th>
+                            <th>Conducteurs</th>
+                            <th>Passagers</th>
+                            <th>Places libres</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($rows as $row) : ?>
+                            <tr>
+                                <td><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($row['date']))); ?></td>
+                                <td><?php echo esc_html($row['destination'] ? $row['destination'] : 'Non renseigné'); ?></td>
+                                <td><?php echo (int) $row['active']; ?></td>
+                                <td><?php echo (int) $row['cancelled']; ?></td>
+                                <td><?php echo (int) $row['drivers']; ?></td>
+                                <td><?php echo (int) $row['passengers']; ?></td>
+                                <td><?php echo (int) $row['available']; ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+    </section>
+    <?php
+    return ob_get_clean();
+}
+
+function covoiturage_club_handle_export()
+{
+    if (!isset($_GET['covoiturage_export']) || $_GET['covoiturage_export'] !== 'csv') {
+        return;
+    }
+    if (!covoiturage_club_current_member() && !current_user_can('manage_options')) {
+        covoiturage_club_fail('Connectez-vous pour exporter les données.', 403);
+    }
+
+    $rows = covoiturage_club_recap_rows();
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="covoiturage-recap.csv"');
+    $output = fopen('php://output', 'w');
+    fwrite($output, "\xEF\xBB\xBF");
+    fputcsv($output, array('Date', 'Lieu', 'Trajets actifs', 'Trajets annulés', 'Conducteurs', 'Passagers', 'Places disponibles'));
+    foreach ($rows as $row) {
+        fputcsv($output, array($row['date'], $row['destination'], $row['active'], $row['cancelled'], $row['drivers'], $row['passengers'], $row['available']));
+    }
+    fclose($output);
+    exit;
+}
+add_action('init', 'covoiturage_club_handle_export', 15);
+
 function covoiturage_club_shortcode()
 {
     $member = covoiturage_club_current_member();
@@ -698,6 +832,7 @@ function covoiturage_club_shortcode()
         <p class="cc-card cc-direct-message">Vous vous rendez directement sur place. Les trajets de covoiturage sont masqués.</p>
     <?php endif; ?>
     <?php echo covoiturage_club_render_stats($stats); ?>
+    <?php echo covoiturage_club_render_recap(covoiturage_club_recap_rows()); ?>
     <?php
     return ob_get_clean();
 }

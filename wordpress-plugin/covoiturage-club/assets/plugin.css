@@ -396,6 +396,27 @@
   font-size: 0.85rem;
 }
 
+.cc-recap-table-wrap {
+  overflow-x: auto;
+}
+
+.cc-recap-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.cc-recap-table th,
+.cc-recap-table td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid #e4ede8;
+}
+
+.cc-recap-table th {
+  color: #52746a;
+  font-size: 0.8rem;
+}
+
 @media (min-width: 720px) {
   .cc-trip-form {
     grid-template-columns: 1.2fr 1fr 1fr auto;

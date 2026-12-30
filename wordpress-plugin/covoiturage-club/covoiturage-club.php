@@ -490,8 +490,34 @@ function covoiturage_club_agenda_dates()
     return $dates;
 }
 
-function covoiturage_club_render_trip_choices($member, $date)
+function covoiturage_club_render_trip_choices($member, $date, $trip_id = 0)
 {
+    $db = covoiturage_club_db();
+    $can_join = false;
+
+    if ($trip_id) {
+        $trip = $db->get_trip($trip_id);
+        if ($trip) {
+            $passengers = $db->get_passengers($trip_id);
+            $occupied = 0;
+            $is_passenger = false;
+            foreach ($passengers as $passenger) {
+                $occupied += (int) $passenger['party_size'];
+                if ((int) $passenger['id'] === (int) $member['id']) {
+                    $is_passenger = true;
+                }
+            }
+            $available = max(0, (int) $trip['seats'] - $occupied);
+            $can_join = (int) $trip['driver_id'] !== (int) $member['id']
+                && !$is_passenger
+                && $available > 0
+                && $member['travel_mode'] !== 'direct'
+                && $trip['status'] !== 'cancelled'
+                && $trip['trip_date'] >= current_time('Y-m-d')
+                && !$db->trip_has_conflict((int) $member['id'], $trip['trip_date'], $trip_id, $trip['period']);
+        }
+    }
+
     ob_start();
     ?>
     <details class="cc-trip-choices">
@@ -523,6 +549,20 @@ function covoiturage_club_render_trip_choices($member, $date)
                 </select>
                 <button class="cc-button cc-button-primary" type="submit">Proposer mon véhicule</button>
             </form>
+            <?php if ($can_join) : ?>
+                <form method="post" class="cc-choice-form">
+                    <?php covoiturage_club_form_hidden('join_trip'); ?>
+                    <input type="hidden" name="trip_id" value="<?php echo (int) $trip_id; ?>">
+                    <label for="cc-party-size-<?php echo (int) $trip_id; ?>">Nombre de places</label>
+                    <select id="cc-party-size-<?php echo (int) $trip_id; ?>" name="party_size">
+                        <option value="1">Je suis seul(e)</option>
+                        <option value="2">Nous sommes 2</option>
+                    </select>
+                    <button class="cc-button cc-button-primary" type="submit">Je rejoins un voyage</button>
+                </form>
+            <?php else : ?>
+                <?php echo covoiturage_club_render_waitlist_form($date, $member); ?>
+            <?php endif; ?>
         <?php else : ?>
             <p>Vous avez choisi de vous rendre directement sur place. Vous ne pouvez ni proposer un véhicule ni rejoindre un voyage.</p>
         <?php endif; ?>
@@ -587,12 +627,12 @@ function covoiturage_club_render_waitlist_form($date, $member)
             <form method="post" class="cc-choice-form">
                 <?php covoiturage_club_form_hidden('join_waitlist'); ?>
                 <input type="hidden" name="trip_date" value="<?php echo esc_attr($date); ?>">
-                <label for="cc-waitlist-party-<?php echo esc_attr($date); ?>">Vous rejoignez</label>
+                <label for="cc-waitlist-party-<?php echo esc_attr($date); ?>">Nombre de places</label>
                 <select id="cc-waitlist-party-<?php echo esc_attr($date); ?>" name="party_size">
                     <option value="1">Je suis seul(e)</option>
                     <option value="2">Nous sommes 2</option>
                 </select>
-                <button class="cc-button cc-button-primary" type="submit">Je rejoins le voyage</button>
+                <button class="cc-button cc-button-primary" type="submit">Je rejoins la liste d’attente</button>
             </form>
         <?php endif; ?>
     </div>
@@ -600,7 +640,7 @@ function covoiturage_club_render_waitlist_form($date, $member)
     return ob_get_clean();
 }
 
-function covoiturage_club_render_trip($trip, $member, $join_trip_id = 0)
+function covoiturage_club_render_trip($trip, $member)
 {
     $db = covoiturage_club_db();
     $driver = $db->get_driver($trip);
@@ -727,26 +767,12 @@ function covoiturage_club_render_trip($trip, $member, $join_trip_id = 0)
             </form>
         <?php elseif ($member['travel_mode'] === 'direct') : ?>
             <p class="cc-direct-message">Vous avez choisi de vous rendre directement sur place. Vous ne pouvez pas rejoindre un voyage.</p>
-        <?php elseif ($can_join && (int) $join_trip_id === (int) $trip['id']) : ?>
-            <form method="post" class="cc-join-choice">
-                <?php covoiturage_club_form_hidden('join_trip'); ?>
-                <input type="hidden" name="trip_id" value="<?php echo (int) $trip['id']; ?>">
-                <label for="cc-party-size-<?php echo (int) $trip['id']; ?>">Vous rejoignez</label>
-                <select id="cc-party-size-<?php echo (int) $trip['id']; ?>" name="party_size">
-                    <option value="1">Je suis seul(e)</option>
-                    <option value="2" <?php disabled($available < 2); ?>>Nous sommes 2</option>
-                </select>
-                <button class="cc-button cc-button-primary" type="submit">Confirmer</button>
-                <a class="cc-button cc-button-quiet" href="<?php echo esc_url(remove_query_arg('covoiturage_join')); ?>">Annuler</a>
-            </form>
-        <?php elseif ($can_join) : ?>
-            <a class="cc-button cc-button-primary" href="<?php echo esc_url(add_query_arg('covoiturage_join', (int) $trip['id'])); ?>">Rejoindre le trajet</a>
-        <?php else : ?>
+        <?php elseif (!$can_join) : ?>
             <button class="cc-button cc-button-quiet" type="button" disabled>
                 <?php echo $available === 0 ? 'Trajet complet' : ($trip['trip_date'] < current_time('Y-m-d') ? 'Trajet passé' : 'Déjà engagé ce jour'); ?>
             </button>
         <?php endif; ?>
-        <?php echo covoiturage_club_render_trip_choices($member, $trip['trip_date']); ?>
+        <?php echo covoiturage_club_render_trip_choices($member, $trip['trip_date'], (int) $trip['id']); ?>
     </article>
     <?php
     return ob_get_clean();
@@ -958,7 +984,6 @@ function covoiturage_club_shortcode()
     }
 
     $trips = $db->list_trips();
-    $join_trip_id = isset($_GET['covoiturage_join']) ? absint($_GET['covoiturage_join']) : 0;
     $agenda_dates = covoiturage_club_agenda_dates();
     $agenda_date = isset($_GET['agenda_date']) ? sanitize_text_field(wp_unslash($_GET['agenda_date'])) : '';
     $recap_rows = covoiturage_club_recap_rows();
@@ -1012,11 +1037,8 @@ function covoiturage_club_shortcode()
                         <?php echo covoiturage_club_render_empty_trip_card($date, covoiturage_club_agenda_destination($date), $member); ?>
                     <?php else : ?>
                         <?php foreach ($trips_by_date[$date] as $trip) : ?>
-                            <?php echo covoiturage_club_render_trip($trip, $member, $join_trip_id); ?>
+                            <?php echo covoiturage_club_render_trip($trip, $member); ?>
                         <?php endforeach; ?>
-                    <?php endif; ?>
-                    <?php if (!covoiturage_club_date_has_available_trip(isset($trips_by_date[$date]) ? $trips_by_date[$date] : array())) : ?>
-                        <?php echo covoiturage_club_render_waitlist_form($date, $member); ?>
                     <?php endif; ?>
                 <?php endforeach; ?>
             <?php endif; ?>

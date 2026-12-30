@@ -345,7 +345,8 @@
   color: #174a3c;
 }
 
-.cc-vehicle-label {
+.cc-vehicle-label,
+.cc-driver-choice {
   display: inline-block;
   margin-left: 8px;
   padding: 2px 8px;

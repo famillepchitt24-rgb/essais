@@ -673,13 +673,15 @@ function covoiturage_club_render_trip($trip, $member)
     }
     $destination = covoiturage_club_agenda_destination($trip['trip_date']);
     $day_stats = $db->get_date_stats($trip['trip_date']);
-    $is_sunday = (int) date('w', strtotime($trip['trip_date'])) === 0;
-    if ($trip['period'] === 'morning') {
-        $vehicle_label = 'Véhicule du matin';
-    } elseif ($trip['period'] === 'afternoon') {
-        $vehicle_label = 'Véhicule de l’après-midi';
-    } else {
-        $vehicle_label = 'Véhicule de la journée';
+    $driver_choice_label = '';
+    if ($driver) {
+        if ($driver['availability'] === 'morning') {
+            $driver_choice_label = 'Matin';
+        } elseif ($driver['availability'] === 'afternoon') {
+            $driver_choice_label = 'Après-midi';
+        } else {
+            $driver_choice_label = 'Journée';
+        }
     }
 
     ob_start();
@@ -698,8 +700,8 @@ function covoiturage_club_render_trip($trip, $member)
             <?php endif; ?>
         </div>
         <p class="cc-driver-line">Conducteur : <?php echo esc_html($driver_name); ?>
-            <?php if ($is_sunday) : ?>
-                <span class="cc-vehicle-label"><?php echo esc_html($vehicle_label); ?></span>
+            <?php if ($driver_choice_label !== '') : ?>
+                <span class="cc-driver-choice"><?php echo esc_html($driver_choice_label); ?></span>
             <?php endif; ?>
         </p>
         <div class="cc-day-recap">

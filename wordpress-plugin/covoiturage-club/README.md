@@ -28,7 +28,10 @@ Plugin WordPress PHP pour gérer les trajets et les places de covoiturage des ad
 - Réservation pour une ou deux personnes, désistement et annulation par le conducteur.
 - Destination de la randonnée récupérée dans les articles d’agenda à la date du trajet.
 - Indicateur du nombre de passagers en attente lorsqu’un conducteur annule son trajet.
-- Administration des inscrits depuis le menu **Covoiturage > Participants**.
+- Administration des inscrits depuis le menu **Covoiturage > Participants**, avec modification ou suppression d’une ou plusieurs lignes.
+- Réactivation possible d’un trajet annulé par son conducteur.
+- Menu déroulant des dates d’agenda dans **Votre déplacement** pour afficher le lieu de la randonnée.
+- Bilan des participants et du covoiturage reporté sur les articles d’agenda correspondants.
 - Indicateurs visuels du conducteur et des places.
 - Récapitulatif des participants sur place et en covoiturage.
 
@@ -37,6 +40,8 @@ Les tables WordPress sont créées à l’activation du plugin. Les données res
 ## Destination dans l’agenda
 
 Chaque trajet affiche la destination d’un article publié dont le champ personnalisé `date_randonnee` correspond à la date du trajet. La destination est lue dans le champ `destination`, puis dans `randonnee_destination` ou `lieu` si nécessaire. Si aucun champ n’est renseigné, le titre de l’article est utilisé.
+
+Le bloc **Votre déplacement** propose également un menu déroulant des dates d’agenda pour afficher le lieu de la randonnée. Les articles d’agenda correspondants affichent automatiquement le nombre de participants du club et le nombre de personnes en covoiturage pour cette date.
 
 ## Afficher les chiffres Railway
 

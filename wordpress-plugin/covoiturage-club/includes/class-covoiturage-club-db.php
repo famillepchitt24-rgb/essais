@@ -306,6 +306,76 @@ final class Covoiturage_Club_DB
         return true;
     }
 
+    public function reactivate_trip($trip_id, $member_id)
+    {
+        $trip = $this->get_trip($trip_id);
+        if (!$trip) {
+            return new WP_Error('TRIP_NOT_FOUND', 'Ce trajet n’existe pas.');
+        }
+        if ((int) $trip['driver_id'] !== (int) $member_id) {
+            return new WP_Error('FORBIDDEN', 'Seul le conducteur peut reproposer ce trajet.');
+        }
+        if ($trip['status'] !== 'cancelled') {
+            return new WP_Error('INVALID_STATUS', 'Ce trajet n’est pas annulé.');
+        }
+        if ($trip['trip_date'] < current_time('Y-m-d')) {
+            return new WP_Error('TRIP_PAST', 'Ce trajet est déjà passé.');
+        }
+        if ($this->trip_has_conflict($member_id, $trip['trip_date'], $trip_id)) {
+            return new WP_Error('ALREADY_BOOKED', 'Vous avez déjà un autre trajet ou une place réservée à cette date.');
+        }
+
+        $trips = $this->table('trips');
+        $this->wpdb->update(
+            $trips,
+            array('status' => 'active'),
+            array('id' => $trip_id),
+            array('%s'),
+            array('%d')
+        );
+        return true;
+    }
+
+    public function delete_member($member_id)
+    {
+        $members = $this->table('members');
+        $trips = $this->table('trips');
+        $passengers = $this->table('passengers');
+        $driver_trip_ids = $this->wpdb->get_col(
+            $this->wpdb->prepare("SELECT id FROM $trips WHERE driver_id = %d", $member_id)
+        );
+
+        foreach ($driver_trip_ids as $trip_id) {
+            $this->wpdb->delete($passengers, array('trip_id' => $trip_id), array('%d'));
+        }
+        $this->wpdb->delete($trips, array('driver_id' => $member_id), array('%d'));
+        $this->wpdb->delete($passengers, array('member_id' => $member_id), array('%d'));
+        $this->wpdb->delete($members, array('id' => $member_id), array('%d'));
+        return true;
+    }
+
+    public function get_date_stats($date)
+    {
+        $members = $this->table('members');
+        $trips = $this->table('trips');
+        $passengers = $this->table('passengers');
+        $participants = (int) $this->wpdb->get_var("SELECT COUNT(*) FROM $members");
+        $drivers = (int) $this->wpdb->get_var(
+            $this->wpdb->prepare("SELECT COUNT(DISTINCT driver_id) FROM $trips WHERE trip_date = %s AND status = 'active'", $date)
+        );
+        $passengers_count = (int) $this->wpdb->get_var(
+            $this->wpdb->prepare(
+                "SELECT COALESCE(SUM(p.party_size), 0) FROM $passengers p INNER JOIN $trips t ON t.id = p.trip_id WHERE t.trip_date = %s AND t.status = 'active'",
+                $date
+            )
+        );
+
+        return array(
+            'participants' => $participants,
+            'carpool' => $drivers + $passengers_count,
+        );
+    }
+
     public function get_stats()
     {
         $members = $this->table('members');

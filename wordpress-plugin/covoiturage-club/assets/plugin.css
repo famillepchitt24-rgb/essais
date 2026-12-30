@@ -226,6 +226,40 @@
   font-style: italic;
 }
 
+.cc-trip-destination {
+  color: #174a3c;
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
+.cc-agenda-choice {
+  display: grid;
+  max-width: 320px;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.cc-agenda-choice label {
+  font-weight: 700;
+}
+
+.cc-agenda-choice select {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid #b9cbc1;
+  border-radius: 10px;
+}
+
+.cc-agenda-destination {
+  margin: 12px 0 0;
+  color: #52746a;
+  font-weight: 650;
+}
+
+.cc-agenda-stats {
+  margin-top: 20px;
+}
+
 .cc-cancelled-indicator {
   padding: 10px 12px;
   color: #8b2635;

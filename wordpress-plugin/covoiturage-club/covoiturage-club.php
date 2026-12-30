@@ -106,6 +106,7 @@ function covoiturage_club_fail_wp_error($error)
         'TRIP_PAST' => 409,
         'TRIP_CANCELLED' => 409,
         'INVALID_PARTY_SIZE' => 400,
+        'INVALID_STATUS' => 409,
         'ALREADY_BOOKED' => 409,
         'NOT_JOINED' => 409,
     );
@@ -239,6 +240,15 @@ function covoiturage_club_handle_post()
         covoiturage_club_redirect();
     }
 
+    if ($action === 'reactivate_trip') {
+        $trip_id = isset($_POST['trip_id']) ? absint($_POST['trip_id']) : 0;
+        $result = covoiturage_club_db()->reactivate_trip($trip_id, (int) $member['id']);
+        if (is_wp_error($result)) {
+            covoiturage_club_fail_wp_error($result);
+        }
+        covoiturage_club_redirect();
+    }
+
     if ($action === 'delete_trip') {
         $trip_id = isset($_POST['trip_id']) ? absint($_POST['trip_id']) : 0;
         $result = covoiturage_club_db()->delete_trip($trip_id, (int) $member['id']);
@@ -294,6 +304,29 @@ function covoiturage_club_agenda_destination($date)
     return '';
 }
 
+function covoiturage_club_agenda_dates()
+{
+    $posts = get_posts(
+        array(
+            'post_type' => 'any',
+            'post_status' => 'publish',
+            'posts_per_page' => -1,
+        )
+    );
+    $dates = array();
+    foreach ($posts as $post) {
+        foreach (array('date_randonnee', 'randonnee_date') as $key) {
+            $date = get_post_meta($post->ID, $key, true);
+            if ($date && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+                $dates[$date] = $date;
+            }
+        }
+    }
+    $dates = array_values($dates);
+    sort($dates);
+    return $dates;
+}
+
 function covoiturage_club_render_trip($trip, $member, $join_trip_id = 0)
 {
     $db = covoiturage_club_db();
@@ -331,17 +364,17 @@ function covoiturage_club_render_trip($trip, $member, $join_trip_id = 0)
     <article class="cc-trip-card">
         <div class="cc-trip-header">
             <h3><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($trip['trip_date']))); ?></h3>
+            <?php if ($destination) : ?>
+                <span class="cc-trip-destination"><?php echo esc_html($destination); ?></span>
+            <?php else : ?>
+                <span class="cc-trip-destination cc-destination-empty">Destination à renseigner</span>
+            <?php endif; ?>
             <span class="cc-badge"><?php echo esc_html($period_label); ?></span>
             <?php if ($is_cancelled) : ?>
                 <span class="cc-badge cc-badge-cancelled">Annulé</span>
             <?php endif; ?>
         </div>
         <p class="cc-driver-line">Conducteur : <?php echo esc_html($driver_name); ?></p>
-        <?php if ($destination) : ?>
-            <p class="cc-destination">Randonnée : <?php echo esc_html($destination); ?></p>
-        <?php else : ?>
-            <p class="cc-destination cc-destination-empty">Destination à renseigner dans l’agenda.</p>
-        <?php endif; ?>
         <div class="cc-seats">
             <?php echo covoiturage_club_car_icon('driver', 'Conducteur : ' . $driver_name, 'Conducteur'); ?>
             <?php foreach ($passengers as $passenger) : ?>
@@ -379,7 +412,15 @@ function covoiturage_club_render_trip($trip, $member, $join_trip_id = 0)
         <?php endif; ?>
         <?php if ($is_cancelled) : ?>
             <p class="cc-cancelled-indicator">Trajet annulé — <?php echo (int) $occupied; ?> passager<?php echo $occupied > 1 ? 's' : ''; ?> en attente de places</p>
-            <button class="cc-button cc-button-quiet" type="button" disabled>Trajet annulé</button>
+            <?php if ($is_driver) : ?>
+                <form method="post">
+                    <?php covoiturage_club_form_hidden('reactivate_trip'); ?>
+                    <input type="hidden" name="trip_id" value="<?php echo (int) $trip['id']; ?>">
+                    <button class="cc-button cc-button-primary" type="submit">Reproposer le trajet</button>
+                </form>
+            <?php else : ?>
+                <button class="cc-button cc-button-quiet" type="button" disabled>Trajet annulé</button>
+            <?php endif; ?>
         <?php elseif ($is_driver) : ?>
             <form method="post">
                 <?php covoiturage_club_form_hidden('delete_trip'); ?>
@@ -482,6 +523,9 @@ function covoiturage_club_shortcode()
     $stats = $db->get_stats();
     $trips = $db->list_trips();
     $join_trip_id = isset($_GET['covoiturage_join']) ? absint($_GET['covoiturage_join']) : 0;
+    $agenda_dates = covoiturage_club_agenda_dates();
+    $agenda_date = isset($_GET['agenda_date']) ? sanitize_text_field(wp_unslash($_GET['agenda_date'])) : '';
+    $agenda_destination = $agenda_date ? covoiturage_club_agenda_destination($agenda_date) : '';
 
     ob_start();
     ?>
@@ -519,6 +563,22 @@ function covoiturage_club_shortcode()
             </div>
             <button class="cc-button cc-button-primary" type="submit">Enregistrer mon choix</button>
         </form>
+        <form method="get" class="cc-agenda-choice">
+            <label for="cc-agenda-date">Date de la randonnée</label>
+            <select id="cc-agenda-date" name="agenda_date">
+                <option value="">Choisir une date</option>
+                <?php foreach ($agenda_dates as $date) : ?>
+                    <option value="<?php echo esc_attr($date); ?>" <?php selected($agenda_date, $date); ?>><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($date))); ?></option>
+                <?php endforeach; ?>
+            </select>
+            <button class="cc-button cc-button-quiet" type="submit">Voir le lieu</button>
+        </form>
+        <?php if ($agenda_date) : ?>
+            <p class="cc-agenda-destination">
+                Lieu de la randonnée :
+                <?php echo $agenda_destination ? esc_html($agenda_destination) : 'aucune randonnée trouvée à cette date'; ?>
+            </p>
+        <?php endif; ?>
     </section>
     <?php if ($mode === 'carpool') : ?>
         <section class="cc-card">
@@ -616,6 +676,48 @@ function covoiturage_club_railway_stats_shortcode()
     return covoiturage_club_render_stats($stats);
 }
 add_shortcode('covoiturage_railway_stats', 'covoiturage_club_railway_stats_shortcode');
+
+function covoiturage_club_render_agenda_stats($date, $stats)
+{
+    ob_start();
+    ?>
+    <section class="cc-card cc-stats-card cc-agenda-stats">
+        <p class="cc-eyebrow">Bilan de la randonnée</p>
+        <h2><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($date))); ?></h2>
+        <div class="cc-stats-grid">
+            <div class="cc-stat">
+                <span class="cc-stat-value"><?php echo (int) $stats['participants']; ?></span>
+                <span class="cc-stat-label">Participants du club</span>
+            </div>
+            <div class="cc-stat">
+                <span class="cc-stat-value"><?php echo (int) $stats['carpool']; ?></span>
+                <span class="cc-stat-label">En covoiturage</span>
+            </div>
+        </div>
+    </section>
+    <?php
+    return ob_get_clean();
+}
+
+function covoiturage_club_agenda_content($content)
+{
+    if (!is_singular() || !in_the_loop() || !is_main_query()) {
+        return $content;
+    }
+
+    $post_id = get_the_ID();
+    $date = get_post_meta($post_id, 'date_randonnee', true);
+    if (!$date) {
+        $date = get_post_meta($post_id, 'randonnee_date', true);
+    }
+    if (!$date || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+        return $content;
+    }
+
+    $stats = covoiturage_club_db()->get_date_stats($date);
+    return $content . covoiturage_club_render_agenda_stats($date, $stats);
+}
+add_filter('the_content', 'covoiturage_club_agenda_content');
 
 function covoiturage_club_assets()
 {
@@ -780,6 +882,31 @@ function covoiturage_club_handle_admin_post()
 }
 add_action('admin_init', 'covoiturage_club_handle_admin_post');
 
+function covoiturage_club_handle_admin_delete()
+{
+    if (empty($_POST['covoiturage_delete_members'])) {
+        return;
+    }
+    if (!current_user_can('manage_options')) {
+        wp_die(esc_html('Accès refusé.'));
+    }
+    check_admin_referer('covoiturage_club_delete_members');
+
+    $member_ids = isset($_POST['member_ids']) ? array_map('absint', (array) $_POST['member_ids']) : array();
+    $member_ids = array_filter($member_ids);
+    if (empty($member_ids)) {
+        wp_die(esc_html('Sélectionnez au moins un participant.'));
+    }
+
+    foreach ($member_ids as $member_id) {
+        covoiturage_club_db()->delete_member($member_id);
+    }
+
+    wp_safe_redirect(admin_url('admin.php?page=covoiturage-club-participants&deleted=' . count($member_ids)));
+    exit;
+}
+add_action('admin_init', 'covoiturage_club_handle_admin_delete');
+
 function covoiturage_club_participants_page()
 {
     if (!current_user_can('manage_options')) {
@@ -800,6 +927,9 @@ function covoiturage_club_participants_page()
         <h1>Participants</h1>
         <?php if (isset($_GET['updated'])) : ?>
             <div class="notice notice-success"><p>Participant mis à jour.</p></div>
+        <?php endif; ?>
+        <?php if (isset($_GET['deleted'])) : ?>
+            <div class="notice notice-success"><p><?php echo (int) $_GET['deleted']; ?> participant(s) supprimé(s).</p></div>
         <?php endif; ?>
         <?php if ($editing) : ?>
             <h2>Modifier <?php echo esc_html($editing['first_name'] . ' ' . $editing['last_initial'] . '.'); ?></h2>
@@ -830,26 +960,34 @@ function covoiturage_club_participants_page()
             </form>
             <p><a href="<?php echo esc_url(admin_url('admin.php?page=covoiturage-club-participants')); ?>">Retour à la liste</a></p>
         <?php else : ?>
-            <table class="widefat striped">
-                <thead>
-                    <tr>
-                        <th>Prénom</th>
-                        <th>Initiale</th>
-                        <th>Choix</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($db->list_members() as $member) : ?>
+            <form method="post">
+                <?php wp_nonce_field('covoiturage_club_delete_members'); ?>
+                <input type="hidden" name="covoiturage_delete_members" value="1">
+                <table class="widefat striped">
+                    <thead>
                         <tr>
-                            <td><?php echo esc_html($member['first_name']); ?></td>
-                            <td><?php echo esc_html($member['last_initial']); ?></td>
-                            <td><?php echo $member['travel_mode'] === 'direct' ? 'Direct sur place' : 'Covoiturage'; ?></td>
-                            <td><a href="<?php echo esc_url(admin_url('admin.php?page=covoiturage-club-participants&action=edit&id=' . (int) $member['id'])); ?>">Modifier</a></td>
+                            <th></th>
+                            <th>Prénom</th>
+                            <th>Initiale</th>
+                            <th>Choix</th>
+                            <th>Actions</th>
                         </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($db->list_members() as $member) : ?>
+                            <tr>
+                                <td><input type="checkbox" name="member_ids[]" value="<?php echo (int) $member['id']; ?>" aria-label="Sélectionner <?php echo esc_attr($member['first_name']); ?>"></td>
+                                <td><?php echo esc_html($member['first_name']); ?></td>
+                                <td><?php echo esc_html($member['last_initial']); ?></td>
+                                <td><?php echo $member['travel_mode'] === 'direct' ? 'Direct sur place' : 'Covoiturage'; ?></td>
+                                <td><a href="<?php echo esc_url(admin_url('admin.php?page=covoiturage-club-participants&action=edit&id=' . (int) $member['id'])); ?>">Modifier</a></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+                <p class="description">La suppression efface aussi les trajets et réservations liés aux participants sélectionnés.</p>
+                <button class="button button-delete" type="submit" onclick="return confirm('Supprimer les participants sélectionnés et leurs données ?');">Supprimer la sélection</button>
+            </form>
         <?php endif; ?>
     </div>
     <?php

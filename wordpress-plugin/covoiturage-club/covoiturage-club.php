@@ -415,7 +415,7 @@ function covoiturage_club_render_trip($trip, $member, $join_trip_id = 0)
 
     ob_start();
     ?>
-    <article class="cc-trip-card">
+    <article class="cc-trip-card" data-date="<?php echo esc_attr($trip['trip_date']); ?>">
         <div class="cc-trip-header">
             <h3><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($trip['trip_date']))); ?></h3>
             <?php if ($destination) : ?>
@@ -580,6 +580,10 @@ function covoiturage_club_shortcode()
     $agenda_dates = covoiturage_club_agenda_dates();
     $agenda_date = isset($_GET['agenda_date']) ? sanitize_text_field(wp_unslash($_GET['agenda_date'])) : '';
     $agenda_destination = $agenda_date ? covoiturage_club_agenda_destination($agenda_date) : '';
+    $agenda_map = array();
+    foreach ($agenda_dates as $date) {
+        $agenda_map[$date] = covoiturage_club_agenda_destination($date);
+    }
 
     ob_start();
     ?>
@@ -603,6 +607,22 @@ function covoiturage_club_shortcode()
     <section class="cc-card">
         <p class="cc-eyebrow">Votre déplacement</p>
         <h2>Comment allez-vous sur place ?</h2>
+        <div class="cc-agenda-choice">
+            <label for="cc-agenda-date">Date de la randonnée</label>
+            <input type="date" id="cc-agenda-date" name="agenda_date" value="<?php echo esc_attr($agenda_date); ?>" list="cc-agenda-dates" data-agenda="<?php echo esc_attr(wp_json_encode($agenda_map)); ?>">
+            <datalist id="cc-agenda-dates">
+                <?php foreach ($agenda_dates as $date) : ?>
+                    <option value="<?php echo esc_attr($date); ?>"><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($date))); ?></option>
+                <?php endforeach; ?>
+            </datalist>
+            <p id="cc-agenda-destination" class="cc-agenda-destination" aria-live="polite">
+                <?php if ($agenda_date) : ?>
+                    <?php echo $agenda_destination ? 'Lieu de la randonnée : ' . esc_html($agenda_destination) : 'Aucune randonnée trouvée à cette date.'; ?>
+                <?php else : ?>
+                    Choisissez une date pour voir le lieu de la randonnée.
+                <?php endif; ?>
+            </p>
+        </div>
         <form method="post">
             <?php covoiturage_club_form_hidden('set_mode'); ?>
             <div class="cc-mode-options" role="radiogroup" aria-label="Choix de déplacement">
@@ -617,22 +637,6 @@ function covoiturage_club_shortcode()
             </div>
             <button class="cc-button cc-button-primary" type="submit">Enregistrer mon choix</button>
         </form>
-        <form method="get" class="cc-agenda-choice">
-            <label for="cc-agenda-date">Date de la randonnée</label>
-            <select id="cc-agenda-date" name="agenda_date">
-                <option value="">Choisir une date</option>
-                <?php foreach ($agenda_dates as $date) : ?>
-                    <option value="<?php echo esc_attr($date); ?>" <?php selected($agenda_date, $date); ?>><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($date))); ?></option>
-                <?php endforeach; ?>
-            </select>
-            <button class="cc-button cc-button-quiet" type="submit">Voir le lieu</button>
-        </form>
-        <?php if ($agenda_date) : ?>
-            <p class="cc-agenda-destination">
-                Lieu de la randonnée :
-                <?php echo $agenda_destination ? esc_html($agenda_destination) : 'aucune randonnée trouvée à cette date'; ?>
-            </p>
-        <?php endif; ?>
     </section>
     <?php if ($mode === 'carpool') : ?>
         <section class="cc-card">
@@ -785,6 +789,13 @@ function covoiturage_club_assets()
         COVOITURAGE_CLUB_PLUGIN_URL . 'assets/plugin.css',
         array(),
         COVOITURAGE_CLUB_VERSION
+    );
+    wp_enqueue_script(
+        'covoiturage-club',
+        COVOITURAGE_CLUB_PLUGIN_URL . 'assets/plugin.js',
+        array(),
+        COVOITURAGE_CLUB_VERSION,
+        true
     );
 }
 add_action('wp_enqueue_scripts', 'covoiturage_club_assets');

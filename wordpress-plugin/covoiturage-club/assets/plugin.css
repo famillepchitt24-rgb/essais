@@ -243,7 +243,8 @@
   font-weight: 700;
 }
 
-.cc-agenda-choice select {
+.cc-agenda-choice select,
+.cc-agenda-choice input[type="date"] {
   min-height: 44px;
   padding: 8px 10px;
   border: 1px solid #b9cbc1;

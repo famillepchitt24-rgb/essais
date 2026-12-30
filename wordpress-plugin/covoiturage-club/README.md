@@ -43,7 +43,7 @@ Chaque trajet affiche la destination d’un article publié dont le champ person
 
 Si votre agenda utilise **The Events Calendar**, le plugin lit directement `_EventStartDate` pour la date et `_EventVenueID` pour récupérer le nom du lieu.
 
-Le bloc **Votre déplacement** propose également un menu déroulant des dates d’agenda pour afficher le lieu de la randonnée. Les articles d’agenda correspondants affichent automatiquement le nombre de participants du club et le nombre de personnes en covoiturage pour cette date.
+Le bloc **Votre déplacement** propose un calendrier de date en tête de bloc. La sélection d’une date affiche automatiquement le lieu de la randonnée et filtre les trajets du club sur cette date. Les articles d’agenda correspondants affichent également le nombre de participants du club et le nombre de personnes en covoiturage pour cette date.
 
 ## Afficher les chiffres Railway
 

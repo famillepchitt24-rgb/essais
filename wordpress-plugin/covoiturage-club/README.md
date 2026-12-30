@@ -12,7 +12,7 @@ Plugin WordPress PHP pour gérer les trajets et les places de covoiturage des ad
 
 1. Copiez le dossier `covoiturage-club` dans `wp-content/plugins/`.
 2. Activez **Covoiturage du club** dans **Extensions**.
-3. Allez dans **Réglages > Covoiturage du club** et définissez le code d’accès privé du club.
+3. Allez dans **Covoiturage** dans le menu d’administration et définissez le code d’accès privé du club.
 4. Créez ou modifiez une page WordPress et ajoutez le shortcode :
 
 ```text
@@ -33,7 +33,7 @@ Les tables WordPress sont créées à l’activation du plugin. Les données res
 
 ## Afficher les chiffres Railway
 
-1. Dans **Réglages > Covoiturage du club**, indiquez l’URL de l’application Railway, par exemple `https://votre-application.up.railway.app`.
+1. Dans **Covoiturage** dans le menu d’administration, indiquez l’URL de l’application Railway, par exemple `https://votre-application.up.railway.app`.
 2. Configurez sur Railway la variable `STATS_TOKEN` avec un jeton aléatoire, puis saisissez le même jeton dans le champ **Jeton des statistiques Railway**.
 3. Ajoutez le shortcode `[covoiturage_railway_stats]` dans une page WordPress.
 

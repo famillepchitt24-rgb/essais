@@ -531,12 +531,14 @@ add_action('wp_enqueue_scripts', 'covoiturage_club_assets');
 
 function covoiturage_club_admin_menu()
 {
-    add_options_page(
+    add_menu_page(
         'Covoiturage du club',
-        'Covoiturage du club',
+        'Covoiturage',
         'manage_options',
         'covoiturage-club',
-        'covoiturage_club_settings_page'
+        'covoiturage_club_settings_page',
+        'dashicons-groups',
+        56
     );
 }
 add_action('admin_menu', 'covoiturage_club_admin_menu');

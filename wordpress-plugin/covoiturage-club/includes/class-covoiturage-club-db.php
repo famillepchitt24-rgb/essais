@@ -267,6 +267,13 @@ final class Covoiturage_Club_DB
             return new WP_Error('DB_ERROR', 'Impossible de créer le trajet.');
         }
 
+        $waitlist = $this->table('waitlist');
+        $this->wpdb->delete(
+            $waitlist,
+            array('trip_date' => $date, 'member_id' => $driver_id),
+            array('%s', '%d')
+        );
+
         return $this->get_trip($this->wpdb->insert_id);
     }
 
@@ -330,6 +337,13 @@ final class Covoiturage_Club_DB
         if (!$this->wpdb->rows_affected) {
             return new WP_Error('DB_ERROR', 'Impossible de réserver la place.');
         }
+
+        $waitlist = $this->table('waitlist');
+        $this->wpdb->delete(
+            $waitlist,
+            array('trip_date' => $trip['trip_date'], 'member_id' => $member_id),
+            array('%s', '%d')
+        );
         return true;
     }
 
@@ -461,6 +475,13 @@ final class Covoiturage_Club_DB
         if (!$this->wpdb->rows_affected) {
             return new WP_Error('NOT_WAITING', 'Vous n’êtes pas dans la liste d’attente.');
         }
+        return true;
+    }
+
+    public function remove_waitlist_by_member($member_id)
+    {
+        $table = $this->table('waitlist');
+        $this->wpdb->delete($table, array('member_id' => $member_id), array('%d'));
         return true;
     }
 

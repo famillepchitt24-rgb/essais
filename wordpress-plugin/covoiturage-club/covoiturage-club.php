@@ -216,6 +216,9 @@ function covoiturage_club_handle_post()
             covoiturage_club_fail('Disponibilité invalide.', 400);
         }
         covoiturage_club_db()->update_travel_mode($member['id'], $mode, $availability);
+        if ($mode === 'direct') {
+            covoiturage_club_db()->remove_waitlist_by_member((int) $member['id']);
+        }
         covoiturage_club_redirect();
     }
 
@@ -249,7 +252,7 @@ function covoiturage_club_handle_post()
             covoiturage_club_fail('Vous avez choisi de vous rendre directement sur place.', 409);
         }
         $date = isset($_POST['trip_date']) ? sanitize_text_field(wp_unslash($_POST['trip_date'])) : '';
-        $period = isset($_POST['period']) ? sanitize_key(wp_unslash($_POST['period'])) : '';
+        $period = $member['availability'];
         $seats = isset($_POST['seats']) ? (int) $_POST['seats'] : 0;
         $date_obj = DateTime::createFromFormat('Y-m-d', $date);
 
@@ -508,23 +511,21 @@ function covoiturage_club_render_trip_choices($member, $date)
             </select>
             <button class="cc-button cc-button-quiet" type="submit">Enregistrer mes choix</button>
         </form>
-        <form method="post" class="cc-choice-form">
-            <?php covoiturage_club_form_hidden('create_trip'); ?>
-            <input type="hidden" name="trip_date" value="<?php echo esc_attr($date); ?>">
-            <label for="cc-offer-period-<?php echo esc_attr($date); ?>">Période</label>
-            <select id="cc-offer-period-<?php echo esc_attr($date); ?>" name="period">
-                <option value="morning">Matin</option>
-                <option value="afternoon">Après-midi</option>
-                <option value="full_day">Journée</option>
-            </select>
-            <label for="cc-offer-seats-<?php echo esc_attr($date); ?>">Places passagers</label>
-            <select id="cc-offer-seats-<?php echo esc_attr($date); ?>" name="seats">
-                <option value="2">2 places</option>
-                <option value="3">3 places</option>
-                <option value="4">4 places</option>
-            </select>
-            <button class="cc-button cc-button-primary" type="submit">Proposer mon véhicule</button>
-        </form>
+        <?php if ($member['travel_mode'] !== 'direct') : ?>
+            <form method="post" class="cc-choice-form">
+                <?php covoiturage_club_form_hidden('create_trip'); ?>
+                <input type="hidden" name="trip_date" value="<?php echo esc_attr($date); ?>">
+                <label for="cc-offer-seats-<?php echo esc_attr($date); ?>">Places passagers</label>
+                <select id="cc-offer-seats-<?php echo esc_attr($date); ?>" name="seats">
+                    <option value="2">2 places</option>
+                    <option value="3">3 places</option>
+                    <option value="4">4 places</option>
+                </select>
+                <button class="cc-button cc-button-primary" type="submit">Proposer mon véhicule</button>
+            </form>
+        <?php else : ?>
+            <p>Vous avez choisi de vous rendre directement sur place. Vous ne pouvez ni proposer un véhicule ni rejoindre un voyage.</p>
+        <?php endif; ?>
     </details>
     <?php
     return ob_get_clean();
@@ -619,6 +620,7 @@ function covoiturage_club_render_trip($trip, $member, $join_trip_id = 0)
     }
     $is_cancelled = $trip['status'] === 'cancelled';
     $can_join = !$is_cancelled && !$is_driver && !$is_passenger && $available > 0
+        && $member['travel_mode'] !== 'direct'
         && $trip['trip_date'] >= current_time('Y-m-d')
         && !$db->trip_has_conflict((int) $member['id'], $trip['trip_date'], (int) $trip['id'], $trip['period']);
     $driver_name = $driver ? covoiturage_club_member_name($driver) : 'Conducteur inconnu';
@@ -723,6 +725,8 @@ function covoiturage_club_render_trip($trip, $member, $join_trip_id = 0)
                 <input type="hidden" name="trip_id" value="<?php echo (int) $trip['id']; ?>">
                 <button class="cc-button cc-button-quiet" type="submit">Je me désiste</button>
             </form>
+        <?php elseif ($member['travel_mode'] === 'direct') : ?>
+            <p class="cc-direct-message">Vous avez choisi de vous rendre directement sur place. Vous ne pouvez pas rejoindre un voyage.</p>
         <?php elseif ($can_join && (int) $join_trip_id === (int) $trip['id']) : ?>
             <form method="post" class="cc-join-choice">
                 <?php covoiturage_club_form_hidden('join_trip'); ?>

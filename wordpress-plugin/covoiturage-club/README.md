@@ -30,3 +30,11 @@ Plugin WordPress PHP pour gérer les trajets et les places de covoiturage des ad
 - Récapitulatif des participants sur place et en covoiturage.
 
 Les tables WordPress sont créées à l’activation du plugin. Les données restent dans la base WordPress et ne sont pas envoyées à un service externe.
+
+## Afficher les chiffres Railway
+
+1. Dans **Réglages > Covoiturage du club**, indiquez l’URL de l’application Railway, par exemple `https://votre-application.up.railway.app`.
+2. Configurez sur Railway la variable `STATS_TOKEN` avec un jeton aléatoire, puis saisissez le même jeton dans le champ **Jeton des statistiques Railway**.
+3. Ajoutez le shortcode `[covoiturage_railway_stats]` dans une page WordPress.
+
+Le shortcode appelle `GET /api/stats` côté serveur avec l’en-tête `Authorization: Bearer <jeton>`. Seuls les compteurs agrégés sont affichés ; aucun nom ou détail de trajet n’est exposé. Le jeton ne doit jamais être publié dans une page ou dans le code.

@@ -319,6 +319,30 @@ function covoiturage_club_render_trip($trip, $member)
     return ob_get_clean();
 }
 
+function covoiturage_club_render_stats($stats)
+{
+    ob_start();
+    ?>
+    <section class="cc-card cc-stats-card">
+        <p class="cc-eyebrow">Récapitulatif</p>
+        <h2>Participants</h2>
+        <div class="cc-stats-grid">
+            <div class="cc-stat">
+                <span class="cc-stat-value"><?php echo (int) $stats['direct']; ?></span>
+                <span class="cc-stat-label">Vont directement sur place</span>
+            </div>
+            <div class="cc-stat">
+                <span class="cc-stat-value"><?php echo (int) $stats['carpool']; ?></span>
+                <span class="cc-stat-label">Font du covoiturage</span>
+            </div>
+        </div>
+        <p class="cc-stats-total">Participants au total : <strong><?php echo (int) $stats['participants']; ?></strong></p>
+        <p class="cc-stats-roles">Conducteurs : <?php echo (int) $stats['drivers']; ?> · Passagers : <?php echo (int) $stats['passengers']; ?></p>
+    </section>
+    <?php
+    return ob_get_clean();
+}
+
 function covoiturage_club_shortcode()
 {
     $member = covoiturage_club_current_member();
@@ -443,26 +467,56 @@ function covoiturage_club_shortcode()
     <?php else : ?>
         <p class="cc-card cc-direct-message">Vous vous rendez directement sur place. Les trajets de covoiturage sont masqués.</p>
     <?php endif; ?>
-    <section class="cc-card cc-stats-card">
-        <p class="cc-eyebrow">Récapitulatif</p>
-        <h2>Participants</h2>
-        <div class="cc-stats-grid">
-            <div class="cc-stat">
-                <span class="cc-stat-value"><?php echo (int) $stats['direct']; ?></span>
-                <span class="cc-stat-label">Vont directement sur place</span>
-            </div>
-            <div class="cc-stat">
-                <span class="cc-stat-value"><?php echo (int) $stats['carpool']; ?></span>
-                <span class="cc-stat-label">Font du covoiturage</span>
-            </div>
-        </div>
-        <p class="cc-stats-total">Participants au total : <strong><?php echo (int) $stats['participants']; ?></strong></p>
-        <p class="cc-stats-roles">Conducteurs : <?php echo (int) $stats['drivers']; ?> · Passagers : <?php echo (int) $stats['passengers']; ?></p>
-    </section>
+    <?php echo covoiturage_club_render_stats($stats); ?>
     <?php
     return ob_get_clean();
 }
 add_shortcode('covoiturage_club', 'covoiturage_club_shortcode');
+
+function covoiturage_club_railway_stats_shortcode()
+{
+    $url = get_option('covoiturage_railway_url');
+    $token = get_option('covoiturage_railway_stats_token');
+    if (!$url || !$token) {
+        return '<p>Configurez l’URL Railway et le jeton de statistiques dans les réglages du plugin.</p>';
+    }
+
+    $endpoint = untrailingslashit($url) . '/api/stats';
+    $cache_key = 'covoiturage_railway_stats_' . md5($endpoint);
+    $stats = get_transient($cache_key);
+
+    if (false === $stats) {
+        $response = wp_remote_get(
+            $endpoint,
+            array(
+                'headers' => array('Authorization' => 'Bearer ' . $token),
+                'timeout' => 10,
+            )
+        );
+        if (is_wp_error($response)) {
+            return '<p>Impossible de contacter Railway.</p>';
+        }
+        if (200 !== wp_remote_retrieve_response_code($response)) {
+            return '<p>Railway a répondu avec une erreur.</p>';
+        }
+
+        $data = json_decode(wp_remote_retrieve_body($response), true);
+        if (!is_array($data) || empty($data['stats']) || !is_array($data['stats'])) {
+            return '<p>La réponse de Railway est invalide.</p>';
+        }
+
+        $stats = $data['stats'];
+        foreach (array('participants', 'direct', 'carpool', 'drivers', 'passengers') as $key) {
+            if (!isset($stats[$key]) || !is_numeric($stats[$key])) {
+                return '<p>La réponse de Railway est incomplète.</p>';
+            }
+        }
+        set_transient($cache_key, $stats, 5 * MINUTE_IN_SECONDS);
+    }
+
+    return covoiturage_club_render_stats($stats);
+}
+add_shortcode('covoiturage_railway_stats', 'covoiturage_club_railway_stats_shortcode');
 
 function covoiturage_club_assets()
 {
@@ -496,6 +550,15 @@ function covoiturage_club_sanitize_access_code($value)
     return password_hash($value, PASSWORD_DEFAULT);
 }
 
+function covoiturage_club_sanitize_stats_token($value)
+{
+    $value = sanitize_text_field((string) $value);
+    if ($value === '') {
+        return get_option('covoiturage_railway_stats_token', '');
+    }
+    return $value;
+}
+
 function covoiturage_club_register_settings()
 {
     register_setting(
@@ -504,6 +567,24 @@ function covoiturage_club_register_settings()
         array(
             'type' => 'string',
             'sanitize_callback' => 'covoiturage_club_sanitize_access_code',
+            'default' => '',
+        )
+    );
+    register_setting(
+        'covoiturage_club_settings',
+        'covoiturage_railway_url',
+        array(
+            'type' => 'string',
+            'sanitize_callback' => 'esc_url_raw',
+            'default' => '',
+        )
+    );
+    register_setting(
+        'covoiturage_club_settings',
+        'covoiturage_railway_stats_token',
+        array(
+            'type' => 'string',
+            'sanitize_callback' => 'covoiturage_club_sanitize_stats_token',
             'default' => '',
         )
     );
@@ -518,7 +599,7 @@ function covoiturage_club_settings_page()
     ?>
     <div class="wrap">
         <h1>Covoiturage du club</h1>
-        <p>Définissez le code d’accès communiqué aux adhérents, puis ajoutez le shortcode <code>[covoiturage_club]</code> dans une page.</p>
+        <p>Définissez le code d’accès communiqué aux adhérents, puis ajoutez le shortcode <code>[covoiturage_club]</code> dans une page. Pour afficher les chiffres Railway, configurez ci-dessous l’URL et le jeton, puis utilisez <code>[covoiturage_railway_stats]</code>.</p>
         <form method="post" action="options.php">
             <?php settings_fields('covoiturage_club_settings'); ?>
             <table class="form-table" role="presentation">
@@ -527,6 +608,19 @@ function covoiturage_club_settings_page()
                     <td>
                         <input id="covoiturage_club_access_code" name="covoiturage_club_access_code" type="password" value="" autocomplete="new-password" class="regular-text">
                         <p class="description">Laissez ce champ vide pour conserver le code actuel.</p>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="covoiturage_railway_url">URL de l’application Railway</label></th>
+                    <td>
+                        <input id="covoiturage_railway_url" name="covoiturage_railway_url" type="url" value="<?php echo esc_attr(get_option('covoiturage_railway_url')); ?>" class="regular-text" placeholder="https://votre-application.up.railway.app">
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="covoiturage_railway_stats_token">Jeton des statistiques Railway</label></th>
+                    <td>
+                        <input id="covoiturage_railway_stats_token" name="covoiturage_railway_stats_token" type="password" value="" autocomplete="new-password" class="regular-text">
+                        <p class="description">Laissez ce champ vide pour conserver le jeton actuel.</p>
                     </td>
                 </tr>
             </table>

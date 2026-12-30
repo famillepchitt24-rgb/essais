@@ -41,6 +41,8 @@ Les tables WordPress sont créées à l’activation du plugin. Les données res
 
 Chaque trajet affiche la destination d’un article publié dont le champ personnalisé `date_randonnee` correspond à la date du trajet. La destination est lue dans le champ `destination`, puis dans `randonnee_destination` ou `lieu` si nécessaire. Si aucun champ n’est renseigné, le titre de l’article est utilisé.
 
+Si votre agenda utilise **The Events Calendar**, le plugin lit directement `_EventStartDate` pour la date et `_EventVenueID` pour récupérer le nom du lieu.
+
 Le bloc **Votre déplacement** propose également un menu déroulant des dates d’agenda pour afficher le lieu de la randonnée. Les articles d’agenda correspondants affichent automatiquement le nombre de participants du club et le nombre de personnes en covoiturage pour cette date.
 
 ## Afficher les chiffres Railway

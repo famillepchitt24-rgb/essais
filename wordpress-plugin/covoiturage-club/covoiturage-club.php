@@ -269,8 +269,46 @@ function covoiturage_club_car_icon($kind, $label, $visible_label)
         . '<span class="cc-seat-label">' . esc_html($visible_label) . '</span></span>';
 }
 
+function covoiturage_club_event_destination($post_id)
+{
+    $venue_id = get_post_meta($post_id, '_EventVenueID', true);
+    if ($venue_id) {
+        $venue_title = get_the_title($venue_id);
+        if ($venue_title) {
+            return $venue_title;
+        }
+    }
+
+    foreach (array('Venue', 'venue', 'lieu', 'destination') as $key) {
+        $value = get_post_meta($post_id, $key, true);
+        if ($value) {
+            return $value;
+        }
+    }
+
+    return get_the_title($post_id);
+}
+
 function covoiturage_club_agenda_destination($date)
 {
+    $events = get_posts(
+        array(
+            'post_type' => 'tribe_events',
+            'post_status' => 'publish',
+            'posts_per_page' => 1,
+            'meta_query' => array(
+                array(
+                    'key' => '_EventStartDate',
+                    'value' => $date,
+                    'compare' => 'LIKE',
+                ),
+            ),
+        )
+    );
+    if (!empty($events)) {
+        return covoiturage_club_event_destination($events[0]->ID);
+    }
+
     $date_keys = array('date_randonnee', 'randonnee_date');
     $destination_keys = array('destination', 'randonnee_destination', 'lieu');
 
@@ -314,6 +352,22 @@ function covoiturage_club_agenda_dates()
         )
     );
     $dates = array();
+    $events = get_posts(
+        array(
+            'post_type' => 'tribe_events',
+            'post_status' => 'publish',
+            'posts_per_page' => -1,
+        )
+    );
+    foreach ($events as $event) {
+        $start = get_post_meta($event->ID, '_EventStartDate', true);
+        if ($start) {
+            $date = substr($start, 0, 10);
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+                $dates[$date] = $date;
+            }
+        }
+    }
     foreach ($posts as $post) {
         foreach (array('date_randonnee', 'randonnee_date') as $key) {
             $date = get_post_meta($post->ID, $key, true);
@@ -706,9 +760,14 @@ function covoiturage_club_agenda_content($content)
     }
 
     $post_id = get_the_ID();
-    $date = get_post_meta($post_id, 'date_randonnee', true);
-    if (!$date) {
-        $date = get_post_meta($post_id, 'randonnee_date', true);
+    if (get_post_type($post_id) === 'tribe_events') {
+        $start = get_post_meta($post_id, '_EventStartDate', true);
+        $date = $start ? substr($start, 0, 10) : '';
+    } else {
+        $date = get_post_meta($post_id, 'date_randonnee', true);
+        if (!$date) {
+            $date = get_post_meta($post_id, 'randonnee_date', true);
+        }
     }
     if (!$date || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
         return $content;

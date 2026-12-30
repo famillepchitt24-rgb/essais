@@ -42,6 +42,7 @@ final class Covoiturage_Club_DB
             trip_date date NOT NULL,
             period varchar(10) NOT NULL,
             seats tinyint(2) unsigned NOT NULL,
+            status varchar(10) NOT NULL DEFAULT 'active',
             created_at datetime NOT NULL,
             PRIMARY KEY  (id),
             KEY driver_date (driver_id,trip_date),
@@ -51,6 +52,7 @@ final class Covoiturage_Club_DB
         dbDelta("CREATE TABLE $passengers (
             trip_id bigint(20) unsigned NOT NULL,
             member_id bigint(20) unsigned NOT NULL,
+            party_size tinyint(2) unsigned NOT NULL DEFAULT 1,
             created_at datetime NOT NULL,
             PRIMARY KEY  (trip_id,member_id),
             KEY member_id (member_id)
@@ -112,6 +114,26 @@ final class Covoiturage_Club_DB
         return $this->get_member($member_id);
     }
 
+    public function update_member($member_id, $first_name, $last_initial, $travel_mode)
+    {
+        $table = $this->table('members');
+        $this->wpdb->update(
+            $table,
+            array(
+                'first_name' => $first_name,
+                'last_initial' => $last_initial,
+                'travel_mode' => $travel_mode,
+            ),
+            array('id' => $member_id),
+            array('%s', '%s', '%s'),
+            array('%d')
+        );
+        if ($this->wpdb->last_error) {
+            return new WP_Error('DB_ERROR', 'Impossible de modifier ce participant.');
+        }
+        return $this->get_member($member_id);
+    }
+
     public function list_members()
     {
         $table = $this->table('members');
@@ -140,12 +162,11 @@ final class Covoiturage_Club_DB
 
     public function get_passengers($trip_id)
     {
-        $trips = $this->table('trips');
         $passengers = $this->table('passengers');
         $members = $this->table('members');
         return $this->wpdb->get_results(
             $this->wpdb->prepare(
-                "SELECT m.* FROM $passengers p INNER JOIN $members m ON m.id = p.member_id WHERE p.trip_id = %d ORDER BY p.created_at ASC",
+                "SELECT m.*, p.party_size, p.created_at AS passenger_created_at FROM $passengers p INNER JOIN $members m ON m.id = p.member_id WHERE p.trip_id = %d ORDER BY p.created_at ASC",
                 $trip_id
             ),
             ARRAY_A
@@ -191,11 +212,19 @@ final class Covoiturage_Club_DB
         return $this->get_trip($this->wpdb->insert_id);
     }
 
-    public function join_trip($trip_id, $member_id)
+    public function join_trip($trip_id, $member_id, $party_size = 1)
     {
+        $party_size = (int) $party_size;
+        if (!in_array($party_size, array(1, 2), true)) {
+            return new WP_Error('INVALID_PARTY_SIZE', 'Choisissez une réservation pour une ou deux personnes.');
+        }
+
         $trip = $this->get_trip($trip_id);
         if (!$trip) {
             return new WP_Error('TRIP_NOT_FOUND', 'Ce trajet n’existe pas.');
+        }
+        if ($trip['status'] === 'cancelled') {
+            return new WP_Error('TRIP_CANCELLED', 'Ce trajet est annulé.');
         }
         if ((int) $trip['driver_id'] === (int) $member_id) {
             return new WP_Error('OWN_TRIP', 'Vous êtes le conducteur de ce trajet.');
@@ -216,11 +245,11 @@ final class Covoiturage_Club_DB
             return new WP_Error('ALREADY_JOINED', 'Vous avez déjà réservé cette place.');
         }
 
-        $count = (int) $this->wpdb->get_var(
-            $this->wpdb->prepare("SELECT COUNT(*) FROM $passengers WHERE trip_id = %d", $trip_id)
+        $occupied = (int) $this->wpdb->get_var(
+            $this->wpdb->prepare("SELECT COALESCE(SUM(party_size), 0) FROM $passengers WHERE trip_id = %d", $trip_id)
         );
-        if ($count >= (int) $trip['seats']) {
-            return new WP_Error('TRIP_FULL', 'Ce trajet est complet.');
+        if ($occupied + $party_size > (int) $trip['seats']) {
+            return new WP_Error('TRIP_FULL', 'Ce trajet n’a pas assez de places disponibles.');
         }
         if ($this->trip_has_conflict($member_id, $trip['trip_date'], $trip_id)) {
             return new WP_Error('ALREADY_BOOKED', 'Vous avez déjà un trajet ou une place réservée à cette date.');
@@ -231,6 +260,7 @@ final class Covoiturage_Club_DB
             array(
                 'trip_id' => $trip_id,
                 'member_id' => $member_id,
+                'party_size' => $party_size,
                 'created_at' => current_time('mysql'),
             )
         );
@@ -265,10 +295,14 @@ final class Covoiturage_Club_DB
             return new WP_Error('FORBIDDEN', 'Seul le conducteur peut annuler ce trajet.');
         }
 
-        $passengers = $this->table('passengers');
         $trips = $this->table('trips');
-        $this->wpdb->delete($passengers, array('trip_id' => $trip_id), array('%d'));
-        $this->wpdb->delete($trips, array('id' => $trip_id), array('%d'));
+        $this->wpdb->update(
+            $trips,
+            array('status' => 'cancelled'),
+            array('id' => $trip_id),
+            array('%s'),
+            array('%d')
+        );
         return true;
     }
 
@@ -286,8 +320,8 @@ final class Covoiturage_Club_DB
             'participants' => $total,
             'direct' => $direct,
             'carpool' => $total - $direct,
-            'drivers' => (int) $this->wpdb->get_var("SELECT COUNT(DISTINCT driver_id) FROM $trips"),
-            'passengers' => (int) $this->wpdb->get_var("SELECT COUNT(DISTINCT member_id) FROM $passengers"),
+            'drivers' => (int) $this->wpdb->get_var("SELECT COUNT(DISTINCT driver_id) FROM $trips WHERE status = 'active'"),
+            'passengers' => (int) $this->wpdb->get_var("SELECT COALESCE(SUM(p.party_size), 0) FROM $passengers p INNER JOIN $trips t ON t.id = p.trip_id WHERE t.status = 'active'"),
         );
     }
 }

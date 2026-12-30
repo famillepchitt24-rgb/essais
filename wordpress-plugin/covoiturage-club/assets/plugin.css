@@ -211,6 +211,46 @@
   border-radius: 999px;
 }
 
+.cc-badge-cancelled {
+  color: #8b2635;
+  background: #fff1f2;
+}
+
+.cc-destination {
+  color: #174a3c;
+  font-weight: 650;
+}
+
+.cc-destination-empty {
+  color: #62796f;
+  font-style: italic;
+}
+
+.cc-cancelled-indicator {
+  padding: 10px 12px;
+  color: #8b2635;
+  font-weight: 700;
+  background: #fff1f2;
+  border-radius: 10px;
+}
+
+.cc-join-choice {
+  display: grid;
+  max-width: 320px;
+  gap: 10px;
+}
+
+.cc-join-choice label {
+  font-weight: 700;
+}
+
+.cc-join-choice select {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid #b9cbc1;
+  border-radius: 10px;
+}
+
 .cc-driver-line,
 .cc-seat-count,
 .cc-passenger-line,

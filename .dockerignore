@@ -1,0 +1,10 @@
+.git
+.env
+data
+node_modules
+test
+coverage
+joyeuses_fetes.jpg
+Dockerfile
+.dockerignore
+README.md

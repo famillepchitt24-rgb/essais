@@ -5,13 +5,14 @@ import path from 'node:path';
 import test from 'node:test';
 import { createApp } from '../server.js';
 
-async function withApp(run) {
+async function withApp(run, options = {}) {
   const directory = await mkdtemp(path.join(tmpdir(), 'covoiturage-'));
   const server = await createApp({
     accessCode: 'club-secret',
     sessionSecret: 'test-session-secret',
     dataFile: path.join(directory, 'data.json'),
-    secureCookies: false
+    secureCookies: false,
+    ...options
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -186,4 +187,32 @@ test('les conducteurs et voyageurs gèrent les places selon les règles du club'
     response = await alice.request('/api/trips');
     assert.equal(response.data.trips.some((trip) => trip.id === tripId), false);
   });
+});
+
+test('les statistiques agrégées sont protégées par un jeton', async () => {
+  await withApp(async (base) => {
+    const client = createClient(base);
+    let response = await client.request('/api/stats');
+    assert.equal(response.status, 401);
+    response = await client.request('/api/stats', {
+      headers: { Authorization: 'Bearer wrong-token' }
+    });
+    assert.equal(response.status, 401);
+    await client.login('Alice', 'D');
+    await client.request('/api/member', {
+      method: 'PATCH',
+      body: JSON.stringify({ travelMode: 'direct' })
+    });
+    response = await client.request('/api/stats', {
+      headers: { Authorization: 'Bearer stats-secret' }
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.data.stats, {
+      participants: 1,
+      direct: 1,
+      carpool: 0,
+      drivers: 0,
+      passengers: 0
+    });
+  }, { statsToken: 'stats-secret' });
 });

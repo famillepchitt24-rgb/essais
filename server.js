@@ -233,6 +233,22 @@ async function handleApi(req, res, url, context) {
     );
     return;
   }
+  if (pathname === '/api/stats' && req.method === 'GET') {
+    if (!context.statsToken) {
+      throw httpError(503, 'STATS_NOT_CONFIGURED', 'Les statistiques ne sont pas configurées.');
+    }
+    const authorization = req.headers.authorization || '';
+    const token = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+    if (!matchesSecret(token, context.statsToken)) {
+      throw httpError(401, 'STATS_UNAUTHORIZED', 'Jeton de statistiques invalide.');
+    }
+    const [allTrips, allMembers] = await Promise.all([
+      context.store.listTrips(),
+      context.store.listMembers()
+    ]);
+    sendJson(res, 200, { stats: serializeStats(allMembers, allTrips) });
+    return;
+  }
   if (pathname === '/api/trips' && req.method === 'GET') {
     const viewer = await requireMember(req, context);
     const date = url.searchParams.get('date');
@@ -373,6 +389,7 @@ export async function createApp(options = {}) {
   const context = {
     accessCode,
     sessionSecret,
+    statsToken: options.statsToken ?? process.env.STATS_TOKEN ?? '',
     secureCookies: options.secureCookies ?? process.env.NODE_ENV === 'production',
     store: await Store.open(dataFile)
   };

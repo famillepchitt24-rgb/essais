@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Covoiturage du club
  * Description: Application privée de covoiturage pour les adhérents d’un club.
- * Version: 1.1.0
+ * Version: 1.2.0
  * Requires at least: 6.0
  * Requires PHP: 8.0
  * Author: Club
@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('COVOITURAGE_CLUB_VERSION', '1.1.0');
+define('COVOITURAGE_CLUB_VERSION', '1.2.0');
 define('COVOITURAGE_CLUB_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('COVOITURAGE_CLUB_PLUGIN_URL', plugin_dir_url(__FILE__));
 
@@ -33,14 +33,14 @@ register_activation_hook(__FILE__, 'covoiturage_club_activate');
 function covoiturage_club_activate()
 {
     covoiturage_club_db()->create_tables();
-    update_option('covoiturage_club_db_version', '2');
+    update_option('covoiturage_club_db_version', '3');
 }
 
 function covoiturage_club_maybe_upgrade()
 {
-    if (get_option('covoiturage_club_db_version') !== '2') {
+    if (get_option('covoiturage_club_db_version') !== '3') {
         covoiturage_club_db()->create_tables();
-        update_option('covoiturage_club_db_version', '2');
+        update_option('covoiturage_club_db_version', '3');
     }
 }
 add_action('init', 'covoiturage_club_maybe_upgrade', 5);
@@ -107,6 +107,7 @@ function covoiturage_club_fail_wp_error($error)
         'TRIP_CANCELLED' => 409,
         'INVALID_PARTY_SIZE' => 400,
         'INVALID_STATUS' => 409,
+        'UNAVAILABLE_PERIOD' => 409,
         'ALREADY_BOOKED' => 409,
         'NOT_JOINED' => 409,
     );
@@ -185,10 +186,14 @@ function covoiturage_club_handle_post()
 
     if ($action === 'set_mode') {
         $mode = isset($_POST['travel_mode']) ? sanitize_key(wp_unslash($_POST['travel_mode'])) : '';
+        $availability = isset($_POST['availability']) ? sanitize_key(wp_unslash($_POST['availability'])) : $member['availability'];
         if (!in_array($mode, array('direct', 'carpool'), true)) {
             covoiturage_club_fail('Choix de déplacement invalide.', 400);
         }
-        covoiturage_club_db()->update_travel_mode($member['id'], $mode);
+        if (!in_array($availability, array('morning', 'afternoon', 'full_day'), true)) {
+            covoiturage_club_fail('Disponibilité invalide.', 400);
+        }
+        covoiturage_club_db()->update_travel_mode($member['id'], $mode, $availability);
         covoiturage_club_redirect();
     }
 
@@ -402,7 +407,7 @@ function covoiturage_club_render_trip($trip, $member, $join_trip_id = 0)
     $is_cancelled = $trip['status'] === 'cancelled';
     $can_join = !$is_cancelled && !$is_driver && !$is_passenger && $available > 0
         && $trip['trip_date'] >= current_time('Y-m-d')
-        && !$db->trip_has_conflict((int) $member['id'], $trip['trip_date'], (int) $trip['id']);
+        && !$db->trip_has_conflict((int) $member['id'], $trip['trip_date'], (int) $trip['id'], $trip['period']);
     $driver_name = $driver ? $driver['first_name'] . ' ' . $driver['last_initial'] . '.' : 'Conducteur inconnu';
     if ($trip['period'] === 'full_day') {
         $period_label = 'Journée';
@@ -634,6 +639,14 @@ function covoiturage_club_shortcode()
                     <input type="radio" name="travel_mode" value="carpool" <?php checked($mode, 'carpool'); ?>>
                     <span><strong>Je fais du covoiturage</strong><small>Je propose ou je réserve une place.</small></span>
                 </label>
+            </div>
+            <div class="cc-field cc-availability-field">
+                <label for="cc-availability">Disponibilité</label>
+                <select id="cc-availability" name="availability">
+                    <option value="morning" <?php selected($member['availability'], 'morning'); ?>>Matin seulement</option>
+                    <option value="afternoon" <?php selected($member['availability'], 'afternoon'); ?>>Après-midi seulement</option>
+                    <option value="full_day" <?php selected($member['availability'], 'full_day'); ?>>Journée complète</option>
+                </select>
             </div>
             <button class="cc-button cc-button-primary" type="submit">Enregistrer mon choix</button>
         </form>
@@ -933,6 +946,7 @@ function covoiturage_club_handle_admin_post()
     $first_name = isset($_POST['first_name']) ? trim(sanitize_text_field(wp_unslash($_POST['first_name']))) : '';
     $last_initial = isset($_POST['last_initial']) ? trim(sanitize_text_field(wp_unslash($_POST['last_initial']))) : '';
     $travel_mode = isset($_POST['travel_mode']) ? sanitize_key(wp_unslash($_POST['travel_mode'])) : '';
+    $availability = isset($_POST['availability']) ? sanitize_key(wp_unslash($_POST['availability'])) : 'full_day';
 
     if (!preg_match('/^[\p{L}][\p{L}\p{M}\' -]{0,29}$/u', $first_name) || !preg_match('/^\p{L}$/u', $last_initial)) {
         wp_die(esc_html('Indiquez un prénom valide et l’initiale du nom.'));
@@ -940,9 +954,12 @@ function covoiturage_club_handle_admin_post()
     if (!in_array($travel_mode, array('direct', 'carpool'), true)) {
         wp_die(esc_html('Choix de déplacement invalide.'));
     }
+    if (!in_array($availability, array('morning', 'afternoon', 'full_day'), true)) {
+        wp_die(esc_html('Disponibilité invalide.'));
+    }
 
     $last_initial = function_exists('mb_strtoupper') ? mb_strtoupper($last_initial, 'UTF-8') : strtoupper($last_initial);
-    $result = covoiturage_club_db()->update_member($member_id, $first_name, $last_initial, $travel_mode);
+    $result = covoiturage_club_db()->update_member($member_id, $first_name, $last_initial, $travel_mode, $availability);
     if (is_wp_error($result)) {
         wp_die(esc_html($result->get_error_message()));
     }
@@ -1022,6 +1039,16 @@ function covoiturage_club_participants_page()
                             <select id="cc-member-travel-mode" name="travel_mode">
                                 <option value="direct" <?php selected($editing['travel_mode'], 'direct'); ?>>Direct sur place</option>
                                 <option value="carpool" <?php selected($editing['travel_mode'], 'carpool'); ?>>Covoiturage</option>
+                            </select>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><label for="cc-member-availability">Disponibilité</label></th>
+                        <td>
+                            <select id="cc-member-availability" name="availability">
+                                <option value="morning" <?php selected($editing['availability'], 'morning'); ?>>Matin seulement</option>
+                                <option value="afternoon" <?php selected($editing['availability'], 'afternoon'); ?>>Après-midi seulement</option>
+                                <option value="full_day" <?php selected($editing['availability'], 'full_day'); ?>>Journée complète</option>
                             </select>
                         </td>
                     </tr>

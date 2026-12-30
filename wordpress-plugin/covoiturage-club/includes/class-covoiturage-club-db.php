@@ -31,6 +31,7 @@ final class Covoiturage_Club_DB
             first_name varchar(30) NOT NULL,
             last_initial varchar(1) NOT NULL,
             travel_mode varchar(10) NOT NULL DEFAULT 'carpool',
+            availability varchar(10) NOT NULL DEFAULT 'full_day',
             created_at datetime NOT NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY name_initial (first_name,last_initial)
@@ -90,6 +91,7 @@ final class Covoiturage_Club_DB
                 'first_name' => $first_name,
                 'last_initial' => $last_initial,
                 'travel_mode' => 'carpool',
+                'availability' => 'full_day',
                 'created_at' => current_time('mysql'),
             )
         );
@@ -101,20 +103,26 @@ final class Covoiturage_Club_DB
         return $this->get_member($this->wpdb->insert_id);
     }
 
-    public function update_travel_mode($member_id, $travel_mode)
+    public function update_travel_mode($member_id, $travel_mode, $availability = null)
     {
         $table = $this->table('members');
+        $data = array('travel_mode' => $travel_mode);
+        $formats = array('%s');
+        if ($availability !== null) {
+            $data['availability'] = $availability;
+            $formats[] = '%s';
+        }
         $this->wpdb->update(
             $table,
-            array('travel_mode' => $travel_mode),
+            $data,
             array('id' => $member_id),
-            array('%s'),
+            $formats,
             array('%d')
         );
         return $this->get_member($member_id);
     }
 
-    public function update_member($member_id, $first_name, $last_initial, $travel_mode)
+    public function update_member($member_id, $first_name, $last_initial, $travel_mode, $availability)
     {
         $table = $this->table('members');
         $this->wpdb->update(
@@ -123,9 +131,10 @@ final class Covoiturage_Club_DB
                 'first_name' => $first_name,
                 'last_initial' => $last_initial,
                 'travel_mode' => $travel_mode,
+                'availability' => $availability,
             ),
             array('id' => $member_id),
-            array('%s', '%s', '%s'),
+            array('%s', '%s', '%s', '%s'),
             array('%d')
         );
         if ($this->wpdb->last_error) {
@@ -173,24 +182,53 @@ final class Covoiturage_Club_DB
         );
     }
 
-    public function trip_has_conflict($member_id, $date, $exclude_trip_id = 0)
+    private function period_allowed($availability, $period)
+    {
+        if ($availability === 'full_day') {
+            return true;
+        }
+        return $availability === $period;
+    }
+
+    private function periods_conflict($existing_period, $new_period)
+    {
+        if ($existing_period === $new_period) {
+            return true;
+        }
+        return $existing_period === 'full_day' || $new_period === 'full_day';
+    }
+
+    public function trip_has_conflict($member_id, $date, $exclude_trip_id = 0, $period = 'full_day')
     {
         $trips = $this->table('trips');
         $passengers = $this->table('passengers');
-        $sql = $this->wpdb->prepare(
-            "SELECT t.id FROM $trips t LEFT JOIN $passengers p ON p.trip_id = t.id WHERE t.trip_date = %s AND t.id != %d AND (t.driver_id = %d OR p.member_id = %d) LIMIT 1",
-            $date,
-            $exclude_trip_id,
-            $member_id,
-            $member_id
+        $rows = $this->wpdb->get_results(
+            $this->wpdb->prepare(
+                "SELECT DISTINCT t.id, t.period FROM $trips t LEFT JOIN $passengers p ON p.trip_id = t.id WHERE t.trip_date = %s AND t.id != %d AND t.status = 'active' AND (t.driver_id = %d OR p.member_id = %d)",
+                $date,
+                $exclude_trip_id,
+                $member_id,
+                $member_id
+            ),
+            ARRAY_A
         );
-        return (bool) $this->wpdb->get_var($sql);
+
+        foreach ($rows as $row) {
+            if ($this->periods_conflict($row['period'], $period)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public function create_trip($driver_id, $date, $period, $seats)
     {
-        if ($this->trip_has_conflict($driver_id, $date)) {
-            return new WP_Error('ALREADY_BOOKED', 'Vous avez déjà un trajet ou une place réservée à cette date.');
+        $driver = $this->get_member($driver_id);
+        if (!$driver || !$this->period_allowed($driver['availability'], $period)) {
+            return new WP_Error('UNAVAILABLE_PERIOD', 'Vous n’êtes pas disponible sur cette période.');
+        }
+        if ($this->trip_has_conflict($driver_id, $date, 0, $period)) {
+            return new WP_Error('ALREADY_BOOKED', 'Vous avez déjà un trajet ou une place réservée sur cette période.');
         }
 
         $table = $this->table('trips');
@@ -232,6 +270,10 @@ final class Covoiturage_Club_DB
         if ($trip['trip_date'] < current_time('Y-m-d')) {
             return new WP_Error('TRIP_PAST', 'Ce trajet est déjà passé.');
         }
+        $member = $this->get_member($member_id);
+        if (!$member || !$this->period_allowed($member['availability'], $trip['period'])) {
+            return new WP_Error('UNAVAILABLE_PERIOD', 'Vous n’êtes pas disponible sur cette période.');
+        }
 
         $passengers = $this->table('passengers');
         $existing = $this->wpdb->get_var(
@@ -251,8 +293,8 @@ final class Covoiturage_Club_DB
         if ($occupied + $party_size > (int) $trip['seats']) {
             return new WP_Error('TRIP_FULL', 'Ce trajet n’a pas assez de places disponibles.');
         }
-        if ($this->trip_has_conflict($member_id, $trip['trip_date'], $trip_id)) {
-            return new WP_Error('ALREADY_BOOKED', 'Vous avez déjà un trajet ou une place réservée à cette date.');
+        if ($this->trip_has_conflict($member_id, $trip['trip_date'], $trip_id, $trip['period'])) {
+            return new WP_Error('ALREADY_BOOKED', 'Vous avez déjà un trajet ou une place réservée sur cette période.');
         }
 
         $this->wpdb->insert(
@@ -321,8 +363,12 @@ final class Covoiturage_Club_DB
         if ($trip['trip_date'] < current_time('Y-m-d')) {
             return new WP_Error('TRIP_PAST', 'Ce trajet est déjà passé.');
         }
-        if ($this->trip_has_conflict($member_id, $trip['trip_date'], $trip_id)) {
-            return new WP_Error('ALREADY_BOOKED', 'Vous avez déjà un autre trajet ou une place réservée à cette date.');
+        $driver = $this->get_member($member_id);
+        if (!$driver || !$this->period_allowed($driver['availability'], $trip['period'])) {
+            return new WP_Error('UNAVAILABLE_PERIOD', 'Vous n’êtes pas disponible sur cette période.');
+        }
+        if ($this->trip_has_conflict($member_id, $trip['trip_date'], $trip_id, $trip['period'])) {
+            return new WP_Error('ALREADY_BOOKED', 'Vous avez déjà un autre trajet ou une place réservée sur cette période.');
         }
 
         $trips = $this->table('trips');

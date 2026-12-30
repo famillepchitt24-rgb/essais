@@ -345,6 +345,27 @@
   color: #174a3c;
 }
 
+.cc-vehicle-label {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  color: #174a3c;
+  font-size: 0.75rem;
+  background: #eef8f2;
+  border-radius: 999px;
+}
+
+.cc-waitlist {
+  margin-top: 12px;
+  padding: 12px;
+  background: #f4f8f5;
+  border-radius: 12px;
+}
+
+.cc-waitlist p {
+  margin: 0 0 8px;
+}
+
 .cc-seats {
   display: flex;
   flex-wrap: wrap;

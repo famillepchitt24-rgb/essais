@@ -23,6 +23,7 @@ final class Covoiturage_Club_DB
         $members = $this->table('members');
         $trips = $this->table('trips');
         $passengers = $this->table('passengers');
+        $waitlist = $this->table('waitlist');
 
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
@@ -57,6 +58,16 @@ final class Covoiturage_Club_DB
             created_at datetime NOT NULL,
             PRIMARY KEY  (trip_id,member_id),
             KEY member_id (member_id)
+        ) $charset_collate;");
+
+        dbDelta("CREATE TABLE $waitlist (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            trip_date date NOT NULL,
+            member_id bigint(20) unsigned NOT NULL,
+            party_size tinyint(2) unsigned NOT NULL DEFAULT 1,
+            created_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY date_member (trip_date,member_id)
         ) $charset_collate;");
     }
 
@@ -407,6 +418,80 @@ final class Covoiturage_Club_DB
         $this->wpdb->delete($passengers, array('member_id' => $member_id), array('%d'));
         $this->wpdb->delete($members, array('id' => $member_id), array('%d'));
         return true;
+    }
+
+    public function add_waitlist($date, $member_id, $party_size = 1)
+    {
+        $party_size = (int) $party_size;
+        if (!in_array($party_size, array(1, 2), true)) {
+            return new WP_Error('INVALID_PARTY_SIZE', 'Choisissez une réservation pour une ou deux personnes.');
+        }
+
+        $table = $this->table('waitlist');
+        $existing = $this->wpdb->get_var(
+            $this->wpdb->prepare("SELECT 1 FROM $table WHERE trip_date = %s AND member_id = %d LIMIT 1", $date, $member_id)
+        );
+        if ($existing) {
+            return new WP_Error('ALREADY_WAITING', 'Vous êtes déjà en attente de voiture.');
+        }
+
+        $this->wpdb->insert(
+            $table,
+            array(
+                'trip_date' => $date,
+                'member_id' => $member_id,
+                'party_size' => $party_size,
+                'created_at' => current_time('mysql'),
+            )
+        );
+        if (!$this->wpdb->rows_affected) {
+            return new WP_Error('DB_ERROR', 'Impossible d’ajouter la liste d’attente.');
+        }
+        return true;
+    }
+
+    public function remove_waitlist($date, $member_id)
+    {
+        $table = $this->table('waitlist');
+        $this->wpdb->delete(
+            $table,
+            array('trip_date' => $date, 'member_id' => $member_id),
+            array('%s', '%d')
+        );
+        if (!$this->wpdb->rows_affected) {
+            return new WP_Error('NOT_WAITING', 'Vous n’êtes pas dans la liste d’attente.');
+        }
+        return true;
+    }
+
+    public function get_waitlist($date)
+    {
+        $waitlist = $this->table('waitlist');
+        $members = $this->table('members');
+        return $this->wpdb->get_results(
+            $this->wpdb->prepare(
+                "SELECT w.id, w.trip_date, w.member_id, w.party_size, m.first_name, m.last_initial FROM $waitlist w INNER JOIN $members m ON m.id = w.member_id WHERE w.trip_date = %s ORDER BY w.created_at ASC",
+                $date
+            ),
+            ARRAY_A
+        );
+    }
+
+    public function count_waitlist($date)
+    {
+        $table = $this->table('waitlist');
+        return (int) $this->wpdb->get_var(
+            $this->wpdb->prepare("SELECT COALESCE(SUM(party_size), 0) FROM $table WHERE trip_date = %s", $date)
+        );
+    }
+
+    public function get_waitlist_member($date, $member_id)
+    {
+        $table = $this->table('waitlist');
+        return $this->wpdb->get_row(
+            $this->wpdb->prepare("SELECT * FROM $table WHERE trip_date = %s AND member_id = %d LIMIT 1", $date, $member_id),
+            ARRAY_A
+        );
     }
 
     public function get_date_stats($date)

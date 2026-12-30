@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Covoiturage du club
  * Description: Application privée de covoiturage pour les adhérents d’un club.
- * Version: 1.3.0
+ * Version: 1.4.0
  * Requires at least: 6.0
  * Requires PHP: 8.0
  * Author: Club
@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('COVOITURAGE_CLUB_VERSION', '1.3.0');
+define('COVOITURAGE_CLUB_VERSION', '1.4.0');
 define('COVOITURAGE_CLUB_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('COVOITURAGE_CLUB_PLUGIN_URL', plugin_dir_url(__FILE__));
 
@@ -33,14 +33,14 @@ register_activation_hook(__FILE__, 'covoiturage_club_activate');
 function covoiturage_club_activate()
 {
     covoiturage_club_db()->create_tables();
-    update_option('covoiturage_club_db_version', '3');
+    update_option('covoiturage_club_db_version', '4');
 }
 
 function covoiturage_club_maybe_upgrade()
 {
-    if (get_option('covoiturage_club_db_version') !== '3') {
+    if (get_option('covoiturage_club_db_version') !== '4') {
         covoiturage_club_db()->create_tables();
-        update_option('covoiturage_club_db_version', '3');
+        update_option('covoiturage_club_db_version', '4');
     }
 }
 add_action('init', 'covoiturage_club_maybe_upgrade', 5);
@@ -108,6 +108,8 @@ function covoiturage_club_fail_wp_error($error)
         'INVALID_PARTY_SIZE' => 400,
         'INVALID_STATUS' => 409,
         'UNAVAILABLE_PERIOD' => 409,
+        'ALREADY_WAITING' => 409,
+        'NOT_WAITING' => 409,
         'ALREADY_BOOKED' => 409,
         'NOT_JOINED' => 409,
     );
@@ -214,6 +216,31 @@ function covoiturage_club_handle_post()
             covoiturage_club_fail('Disponibilité invalide.', 400);
         }
         covoiturage_club_db()->update_travel_mode($member['id'], $mode, $availability);
+        covoiturage_club_redirect();
+    }
+
+    if ($action === 'join_waitlist') {
+        if ($member['travel_mode'] === 'direct') {
+            covoiturage_club_fail('Vous avez choisi de vous rendre directement sur place.', 409);
+        }
+        $date = isset($_POST['trip_date']) ? sanitize_text_field(wp_unslash($_POST['trip_date'])) : '';
+        if (!covoiturage_club_has_randonnee_event($date)) {
+            covoiturage_club_fail('La liste d’attente est limitée aux événements de catégorie Randonnée.', 400);
+        }
+        $party_size = isset($_POST['party_size']) ? (int) $_POST['party_size'] : 1;
+        $result = covoiturage_club_db()->add_waitlist($date, (int) $member['id'], $party_size);
+        if (is_wp_error($result)) {
+            covoiturage_club_fail_wp_error($result);
+        }
+        covoiturage_club_redirect();
+    }
+
+    if ($action === 'leave_waitlist') {
+        $date = isset($_POST['trip_date']) ? sanitize_text_field(wp_unslash($_POST['trip_date'])) : '';
+        $result = covoiturage_club_db()->remove_waitlist($date, (int) $member['id']);
+        if (is_wp_error($result)) {
+            covoiturage_club_fail_wp_error($result);
+        }
         covoiturage_club_redirect();
     }
 
@@ -519,6 +546,59 @@ function covoiturage_club_render_empty_trip_card($date, $destination, $member)
     return ob_get_clean();
 }
 
+function covoiturage_club_date_has_available_trip($trips)
+{
+    $db = covoiturage_club_db();
+    foreach ($trips as $trip) {
+        if ($trip['status'] === 'cancelled') {
+            continue;
+        }
+        $occupied = 0;
+        foreach ($db->get_passengers((int) $trip['id']) as $passenger) {
+            $occupied += (int) $passenger['party_size'];
+        }
+        if ($occupied < (int) $trip['seats']) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function covoiturage_club_render_waitlist_form($date, $member)
+{
+    $db = covoiturage_club_db();
+    $waiting = $db->count_waitlist($date);
+    $existing = $db->get_waitlist_member($date, (int) $member['id']);
+
+    ob_start();
+    ?>
+    <div class="cc-waitlist">
+        <p><strong><?php echo (int) $waiting; ?></strong> passager<?php echo $waiting > 1 ? 's' : ''; ?> en attente de voiture</p>
+        <?php if ($member['travel_mode'] === 'direct') : ?>
+            <p>Vous avez choisi de vous rendre directement sur place.</p>
+        <?php elseif ($existing) : ?>
+            <form method="post">
+                <?php covoiturage_club_form_hidden('leave_waitlist'); ?>
+                <input type="hidden" name="trip_date" value="<?php echo esc_attr($date); ?>">
+                <button class="cc-button cc-button-quiet" type="submit">Je me désiste de la liste d’attente</button>
+            </form>
+        <?php else : ?>
+            <form method="post" class="cc-choice-form">
+                <?php covoiturage_club_form_hidden('join_waitlist'); ?>
+                <input type="hidden" name="trip_date" value="<?php echo esc_attr($date); ?>">
+                <label for="cc-waitlist-party-<?php echo esc_attr($date); ?>">Vous rejoignez</label>
+                <select id="cc-waitlist-party-<?php echo esc_attr($date); ?>" name="party_size">
+                    <option value="1">Je suis seul(e)</option>
+                    <option value="2">Nous sommes 2</option>
+                </select>
+                <button class="cc-button cc-button-primary" type="submit">Je rejoins le voyage</button>
+            </form>
+        <?php endif; ?>
+    </div>
+    <?php
+    return ob_get_clean();
+}
+
 function covoiturage_club_render_trip($trip, $member, $join_trip_id = 0)
 {
     $db = covoiturage_club_db();
@@ -551,6 +631,14 @@ function covoiturage_club_render_trip($trip, $member, $join_trip_id = 0)
     }
     $destination = covoiturage_club_agenda_destination($trip['trip_date']);
     $day_stats = $db->get_date_stats($trip['trip_date']);
+    $is_sunday = (int) date('w', strtotime($trip['trip_date'])) === 0;
+    if ($trip['period'] === 'morning') {
+        $vehicle_label = 'Véhicule du matin';
+    } elseif ($trip['period'] === 'afternoon') {
+        $vehicle_label = 'Véhicule de l’après-midi';
+    } else {
+        $vehicle_label = 'Véhicule de la journée';
+    }
 
     ob_start();
     ?>
@@ -567,7 +655,11 @@ function covoiturage_club_render_trip($trip, $member, $join_trip_id = 0)
                 <span class="cc-badge cc-badge-cancelled">Annulé</span>
             <?php endif; ?>
         </div>
-        <p class="cc-driver-line">Conducteur : <?php echo esc_html($driver_name); ?></p>
+        <p class="cc-driver-line">Conducteur : <?php echo esc_html($driver_name); ?>
+            <?php if ($is_sunday) : ?>
+                <span class="cc-vehicle-label"><?php echo esc_html($vehicle_label); ?></span>
+            <?php endif; ?>
+        </p>
         <div class="cc-day-recap">
             <span>Participants : <strong><?php echo (int) $day_stats['participants']; ?></strong></span>
             <span>En covoiturage : <strong><?php echo (int) $day_stats['carpool']; ?></strong></span>
@@ -914,6 +1006,9 @@ function covoiturage_club_shortcode()
                         <?php foreach ($trips_by_date[$date] as $trip) : ?>
                             <?php echo covoiturage_club_render_trip($trip, $member, $join_trip_id); ?>
                         <?php endforeach; ?>
+                    <?php endif; ?>
+                    <?php if (!covoiturage_club_date_has_available_trip(isset($trips_by_date[$date]) ? $trips_by_date[$date] : array())) : ?>
+                        <?php echo covoiturage_club_render_waitlist_form($date, $member); ?>
                     <?php endif; ?>
                 <?php endforeach; ?>
             <?php endif; ?>

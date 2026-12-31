@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Covoiturage du club
  * Description: Application privée de covoiturage pour les adhérents d’un club.
- * Version: 1.5.4
+ * Version: 1.5.5
  * Requires at least: 6.0
  * Requires PHP: 8.0
  * Author: Club
@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('COVOITURAGE_CLUB_VERSION', '1.5.4');
+define('COVOITURAGE_CLUB_VERSION', '1.5.5');
 define('COVOITURAGE_CLUB_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('COVOITURAGE_CLUB_PLUGIN_URL', plugin_dir_url(__FILE__));
 
@@ -33,14 +33,14 @@ register_activation_hook(__FILE__, 'covoiturage_club_activate');
 function covoiturage_club_activate()
 {
     covoiturage_club_db()->create_tables();
-    update_option('covoiturage_club_db_version', '5');
+    update_option('covoiturage_club_db_version', '6');
 }
 
 function covoiturage_club_maybe_upgrade()
 {
-    if (get_option('covoiturage_club_db_version') !== '5') {
+    if (get_option('covoiturage_club_db_version') !== '6') {
         covoiturage_club_db()->create_tables();
-        update_option('covoiturage_club_db_version', '5');
+        update_option('covoiturage_club_db_version', '6');
     }
 }
 add_action('init', 'covoiturage_club_maybe_upgrade', 5);
@@ -151,6 +151,8 @@ function covoiturage_club_fail_wp_error($error)
         'TRIP_CANCELLED' => 409,
         'INVALID_PARTY_SIZE' => 400,
         'INVALID_PERIOD' => 400,
+        'INVALID_SEAT' => 400,
+        'SEAT_TAKEN' => 409,
         'INVALID_STATUS' => 409,
         'UNAVAILABLE_PERIOD' => 409,
         'ALREADY_WAITING' => 409,
@@ -381,6 +383,7 @@ function covoiturage_club_handle_post()
         }
         $trip_id = isset($_POST['trip_id']) ? absint($_POST['trip_id']) : 0;
         $party_size = isset($_POST['party_size']) ? (int) $_POST['party_size'] : 1;
+        $seat_key = isset($_POST['seat_key']) ? sanitize_key(wp_unslash($_POST['seat_key'])) : '';
         if (!in_array($party_size, array(1, 2), true)) {
             covoiturage_club_fail('Choisissez une réservation pour une ou deux personnes.', 400);
         }
@@ -389,7 +392,7 @@ function covoiturage_club_handle_post()
             covoiturage_club_fail('Ce trajet n’existe pas.', 404);
         }
         covoiturage_club_require_carpool_choices($trip['trip_date'], $member);
-        $result = covoiturage_club_db()->join_trip($trip_id, (int) $member['id'], $party_size);
+        $result = covoiturage_club_db()->join_trip($trip_id, (int) $member['id'], $party_size, $seat_key);
         if (is_wp_error($result)) {
             covoiturage_club_fail_wp_error($result);
         }
@@ -429,40 +432,23 @@ add_action('init', 'covoiturage_club_handle_post', 20);
 
 function covoiturage_club_vehicle_seat_layout($trip, $passengers)
 {
-    $proposed_seats = (int) $trip['seats'];
-    $layout = array(
-        array('key' => 'front', 'label' => 'Siège passager avant', 'offered' => true),
-        array('key' => 'rear_left', 'label' => 'Siège arrière gauche', 'offered' => $proposed_seats >= 2),
-        array('key' => 'rear_right', 'label' => 'Siège arrière droit', 'offered' => $proposed_seats >= 3),
-        array('key' => 'rear_middle', 'label' => 'Siège arrière milieu', 'offered' => $proposed_seats >= 4),
+    $labels = array(
+        'front' => 'Siège passager avant',
+        'rear_left' => 'Siège arrière gauche',
+        'rear_right' => 'Siège arrière droit',
+        'rear_middle' => 'Siège arrière milieu',
     );
-    $offered_indexes = array();
-    foreach ($layout as $index => $seat) {
-        $layout[$index]['status'] = $seat['offered'] ? 'available' : 'blocked';
-        if ($seat['offered']) {
-            $offered_indexes[] = $index;
-        }
+    $layout = covoiturage_club_db()->get_seat_layout($trip, $passengers);
+    foreach ($layout as &$seat) {
+        $seat['label'] = $labels[$seat['key']];
     }
-
-    $offered_index = 0;
-    foreach ($passengers as $passenger) {
-        $party_size = (int) $passenger['party_size'];
-        $passenger_name = covoiturage_club_member_name($passenger);
-        for ($index = 0; $index < $party_size; $index++) {
-            if (!isset($offered_indexes[$offered_index])) {
-                break;
-            }
-            $layout_index = $offered_indexes[$offered_index];
-            $layout[$layout_index]['status'] = 'occupied';
-            $layout[$layout_index]['passenger_name'] = $passenger_name;
-            $offered_index++;
-        }
-    }
+    unset($seat);
     return $layout;
 }
 
-function covoiturage_club_render_vehicle($trip, $driver, $passengers)
+function covoiturage_club_render_vehicle($trip, $driver, $passengers, $member = null)
 {
+    $db = covoiturage_club_db();
     $period = in_array($trip['period'], array('morning', 'afternoon', 'full_day'), true) ? $trip['period'] : 'full_day';
     $period_label = covoiturage_club_period_label($period);
     $driver_name = $driver ? covoiturage_club_member_name($driver) : 'Conducteur inconnu';
@@ -481,6 +467,26 @@ function covoiturage_club_render_vehicle($trip, $driver, $passengers)
         } elseif ($seat['status'] === 'available') {
             $available++;
         }
+    }
+    $can_choose_seat = false;
+    if ($member) {
+        $is_driver = (int) $trip['driver_id'] === (int) $member['id'];
+        $is_passenger = false;
+        foreach ($passengers as $passenger) {
+            if ((int) $passenger['id'] === (int) $member['id']) {
+                $is_passenger = true;
+                break;
+            }
+        }
+        $can_choose_seat = $available > 0
+            && $member['travel_mode'] === 'carpool'
+            && covoiturage_club_carpool_choices_validated($trip['trip_date'], $member)
+            && !$is_driver
+            && !$is_passenger
+            && $trip['status'] !== 'cancelled'
+            && $trip['trip_date'] >= current_time('Y-m-d')
+            && $db->period_allowed($member['availability'], $trip['period'])
+            && !$db->trip_has_conflict((int) $member['id'], $trip['trip_date'], (int) $trip['id'], $trip['period']);
     }
     $aria_label = 'Véhicule ' . $period_label . ' de ' . $driver_name . ' : ' . (int) $trip['seats'] . ' places passager proposées, ' . $occupied . ' occupées, ' . $available . ' libres.';
 
@@ -503,15 +509,16 @@ function covoiturage_club_render_vehicle($trip, $driver, $passengers)
             <?php foreach ($layout as $seat) : ?>
                 <?php
                 $position = $positions[$seat['key']];
+                $is_clickable = $can_choose_seat && $seat['status'] === 'available';
                 if ($seat['status'] === 'occupied') {
                     $seat_label = $seat['label'] . ' : ' . $seat['passenger_name'];
                 } elseif ($seat['status'] === 'blocked') {
                     $seat_label = $seat['label'] . ' : non proposé';
                 } else {
-                    $seat_label = $seat['label'] . ' : libre';
+                    $seat_label = $seat['label'] . ($is_clickable ? ' : libre, cliquer pour la choisir' : ' : libre');
                 }
                 ?>
-                <g class="cc-vehicle-seat cc-vehicle-seat-<?php echo esc_attr($seat['status']); ?>" transform="translate(<?php echo (int) $position[0]; ?> <?php echo (int) $position[1]; ?>)">
+                <g class="cc-vehicle-seat cc-vehicle-seat-<?php echo esc_attr($seat['status']); ?><?php echo $is_clickable ? ' cc-seat-clickable' : ''; ?>" transform="translate(<?php echo (int) $position[0]; ?> <?php echo (int) $position[1]; ?>)" <?php if ($is_clickable) : ?>data-cc-join-trip="<?php echo (int) $trip['id']; ?>" data-cc-seat="<?php echo esc_attr($seat['key']); ?>" role="button" tabindex="0"<?php endif; ?>>
                     <title><?php echo esc_html($seat_label); ?></title>
                     <rect class="cc-vehicle-seat-shape" x="-23" y="-28" width="46" height="56" rx="13"></rect>
                     <?php if ($seat['status'] === 'blocked') : ?>
@@ -532,6 +539,15 @@ function covoiturage_club_render_vehicle($trip, $driver, $passengers)
             <span class="cc-vehicle-legend-item"><span class="cc-legend-swatch cc-legend-available"></span>Libre</span>
             <span class="cc-vehicle-legend-item"><span class="cc-legend-swatch cc-legend-blocked"></span>Non proposé</span>
         </div>
+        <?php if ($can_choose_seat) : ?>
+            <form method="post" id="cc-seat-join-<?php echo (int) $trip['id']; ?>" class="cc-seat-join-form" hidden>
+                <?php covoiturage_club_form_hidden('join_trip'); ?>
+                <input type="hidden" name="trip_id" value="<?php echo (int) $trip['id']; ?>">
+                <input type="hidden" name="party_size" value="1">
+                <input type="hidden" name="seat_key" value="">
+            </form>
+            <p class="cc-seat-instruction">Cliquez sur une place libre pour la choisir.</p>
+        <?php endif; ?>
     </div>
     <?php
     return ob_get_clean();
@@ -1068,7 +1084,7 @@ function covoiturage_club_render_date_card($date, $trips, $member)
                 $passengers = $db->get_passengers((int) $trip['id']);
                 ?>
                 <div class="cc-vehicle-unit" id="cc-trip-<?php echo (int) $trip['id']; ?>">
-                    <?php echo covoiturage_club_render_vehicle($trip, $driver, $passengers); ?>
+                    <?php echo covoiturage_club_render_vehicle($trip, $driver, $passengers, $member); ?>
                     <?php echo covoiturage_club_render_trip_details($trip, $member); ?>
                 </div>
             <?php endforeach; ?>

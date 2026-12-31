@@ -486,6 +486,30 @@
   stroke-linecap: round;
 }
 
+.cc-seat-clickable {
+  cursor: pointer;
+}
+
+.cc-seat-clickable .cc-vehicle-seat-shape {
+  stroke-width: 5;
+}
+
+.cc-seat-clickable:hover .cc-vehicle-seat-shape,
+.cc-seat-clickable:focus-visible .cc-vehicle-seat-shape {
+  stroke: #d97706;
+}
+
+.cc-seat-clickable:focus {
+  outline: none;
+}
+
+.cc-seat-instruction {
+  margin: 8px 0 0;
+  color: #176b52;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
 .cc-steering-wheel circle,
 .cc-steering-wheel path {
   fill: none;

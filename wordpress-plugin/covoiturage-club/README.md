@@ -42,12 +42,12 @@ Plugin WordPress PHP pour gérer les trajets et les places de covoiturage des ad
 - Bilan des participants et du covoiturage reporté sur les articles d’agenda correspondants.
 - Indicateurs visuels du conducteur et des places.
 - Véhicules dessinés en vue de dessus avec volant, sièges passager avant et trois sièges arrière, états libre, occupé ou non proposé, et une carrosserie jaune le matin, bleue l’après-midi ou verte la journée. Tous les véhicules d’une même date sont regroupés dans une seule carte, avec prise en charge de jusqu’à 5 véhicules par jour.
-- Le nom du conducteur est affiché sous son véhicule. Les places libres peuvent être cliquées pour réserver une place pour une personne ; le formulaire **Mes choix** reste disponible pour une réservation de deux personnes.
+- Le nom du conducteur et la liste des passagers sont affichés sous le véhicule concerné. Les places libres peuvent être cliquées pour réserver une place pour une personne ; après ce choix direct, seul **Je me désiste** est affiché pour modifier la réservation. Le formulaire **Mes choix** reste disponible pour une réservation de deux personnes.
 - Récapitulatif des participants sur place et en covoiturage.
 - Récapitulatif compact dans le bloc des trajets, avec détail par date et lieu et export CSV.
 - Choix regroupés dans **Mes choix** dans chaque carte trajet : direct/covoiturage, disponibilité, proposition de véhicule avec nombre de places, participation à un voyage ou liste d’attente. Les options de covoiturage sont affichées après validation dans **Enregistrer mes choix**.
 - Après **Enregistrer mes choix**, retour à la page d’origine avec le bloc concerné ouvert et la vue complète conservée.
-- Les participants directs, conducteurs, passagers et voyageurs en attente avec leur statut ou leur créneau sont affichés dans l’en-tête de la date, entre la date et le lieu de randonnée.
+- Les participants directs, conducteurs et voyageurs en attente avec leur statut ou leur créneau sont affichés dans l’en-tête de la date, entre la date et le lieu de randonnée ; les passagers réservés sont listés sous leur véhicule.
 - Connexion avec initiale du nom demandée uniquement en cas de prénom similaire.
 
 Les réservations sont gérées par période : un adhérent disponible toute la journée peut combiner le matin et l’après-midi sur des véhicules différents, tandis qu’une réservation pour la journée complète est exclusive.

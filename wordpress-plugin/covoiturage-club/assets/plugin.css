@@ -412,6 +412,25 @@
   color: #174a3c;
 }
 
+.cc-vehicle-passengers {
+  margin: 8px 0;
+  color: #52746a;
+  font-size: 0.8rem;
+}
+
+.cc-vehicle-passengers strong {
+  color: #174a3c;
+}
+
+.cc-vehicle-passengers ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.cc-vehicle-passengers li {
+  margin-bottom: 2px;
+}
+
 .cc-vehicle-svg {
   display: block;
   width: min(100%, 240px);

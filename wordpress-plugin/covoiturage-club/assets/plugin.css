@@ -367,6 +367,16 @@
   margin: 0 0 8px;
 }
 
+.cc-waitlist-list {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  color: #52746a;
+}
+
+.cc-waitlist-list li {
+  margin-bottom: 4px;
+}
+
 .cc-seats {
   display: flex;
   flex-wrap: wrap;

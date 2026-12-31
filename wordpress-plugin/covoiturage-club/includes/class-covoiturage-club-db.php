@@ -63,12 +63,19 @@ final class Covoiturage_Club_DB
         dbDelta("CREATE TABLE $waitlist (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             trip_date date NOT NULL,
+            period varchar(10) NOT NULL DEFAULT 'full_day',
             member_id bigint(20) unsigned NOT NULL,
             party_size tinyint(2) unsigned NOT NULL DEFAULT 1,
             created_at datetime NOT NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY date_member (trip_date,member_id)
         ) $charset_collate;");
+
+        if (get_option('covoiturage_club_db_version') !== '5') {
+            $this->wpdb->query(
+                "UPDATE $waitlist w INNER JOIN $members m ON m.id = w.member_id SET w.period = m.availability"
+            );
+        }
     }
 
     public function find_members_by_first_name($first_name)
@@ -202,7 +209,7 @@ final class Covoiturage_Club_DB
         );
     }
 
-    private function period_allowed($availability, $period)
+    public function period_allowed($availability, $period)
     {
         if ($availability === 'full_day') {
             return true;
@@ -266,6 +273,7 @@ final class Covoiturage_Club_DB
         if (!$this->wpdb->insert_id) {
             return new WP_Error('DB_ERROR', 'Impossible de créer le trajet.');
         }
+        $trip_id = (int) $this->wpdb->insert_id;
 
         $waitlist = $this->table('waitlist');
         $this->wpdb->delete(
@@ -273,8 +281,36 @@ final class Covoiturage_Club_DB
             array('trip_date' => $date, 'member_id' => $driver_id),
             array('%s', '%d')
         );
+        $this->assign_waitlist_to_trip($trip_id);
 
-        return $this->get_trip($this->wpdb->insert_id);
+        return $this->get_trip($trip_id);
+    }
+
+    public function assign_waitlist_to_trip($trip_id)
+    {
+        $trip = $this->get_trip($trip_id);
+        if (!$trip || $trip['status'] !== 'active') {
+            return true;
+        }
+
+        foreach ($this->get_waitlist($trip['trip_date']) as $entry) {
+            if ((int) $entry['member_id'] === (int) $trip['driver_id']) {
+                continue;
+            }
+            $requested_period = isset($entry['period']) ? $entry['period'] : 'full_day';
+            if (!$this->period_allowed($requested_period, $trip['period'])) {
+                continue;
+            }
+            $member = $this->get_member((int) $entry['member_id']);
+            if (!$member || $member['travel_mode'] === 'direct') {
+                continue;
+            }
+            $result = $this->join_trip($trip_id, (int) $entry['member_id'], (int) $entry['party_size']);
+            if (is_wp_error($result)) {
+                continue;
+            }
+        }
+        return true;
     }
 
     public function join_trip($trip_id, $member_id, $party_size = 1)
@@ -358,6 +394,7 @@ final class Covoiturage_Club_DB
         if (!$this->wpdb->rows_affected) {
             return new WP_Error('NOT_JOINED', 'Vous n’avez pas réservé cette place.');
         }
+        $this->assign_waitlist_to_trip($trip_id);
         return true;
     }
 
@@ -413,6 +450,7 @@ final class Covoiturage_Club_DB
             array('%s'),
             array('%d')
         );
+        $this->assign_waitlist_to_trip($trip_id);
         return true;
     }
 
@@ -434,11 +472,18 @@ final class Covoiturage_Club_DB
         return true;
     }
 
-    public function add_waitlist($date, $member_id, $party_size = 1)
+    public function add_waitlist($date, $member_id, $party_size = 1, $period = 'full_day')
     {
         $party_size = (int) $party_size;
         if (!in_array($party_size, array(1, 2), true)) {
             return new WP_Error('INVALID_PARTY_SIZE', 'Choisissez une réservation pour une ou deux personnes.');
+        }
+        if (!in_array($period, array('morning', 'afternoon', 'full_day'), true)) {
+            return new WP_Error('INVALID_PERIOD', 'Créneau demandé invalide.');
+        }
+        $member = $this->get_member($member_id);
+        if (!$member || !$this->period_allowed($member['availability'], $period)) {
+            return new WP_Error('UNAVAILABLE_PERIOD', 'Vous n’êtes pas disponible sur ce créneau.');
         }
 
         $table = $this->table('waitlist');
@@ -453,6 +498,7 @@ final class Covoiturage_Club_DB
             $table,
             array(
                 'trip_date' => $date,
+                'period' => $period,
                 'member_id' => $member_id,
                 'party_size' => $party_size,
                 'created_at' => current_time('mysql'),
@@ -491,7 +537,7 @@ final class Covoiturage_Club_DB
         $members = $this->table('members');
         return $this->wpdb->get_results(
             $this->wpdb->prepare(
-                "SELECT w.id, w.trip_date, w.member_id, w.party_size, m.first_name, m.last_initial FROM $waitlist w INNER JOIN $members m ON m.id = w.member_id WHERE w.trip_date = %s ORDER BY w.created_at ASC",
+                "SELECT w.id, w.trip_date, w.period, w.member_id, w.party_size, m.first_name, m.last_initial FROM $waitlist w INNER JOIN $members m ON m.id = w.member_id WHERE w.trip_date = %s ORDER BY w.created_at ASC",
                 $date
             ),
             ARRAY_A

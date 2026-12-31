@@ -32,7 +32,8 @@ Plugin WordPress PHP pour gérer les trajets et les places de covoiturage des ad
 - Création des trajets limitée aux événements de catégorie **Randonnée** ou **Randonnées**, sans autre mot avant ou après.
 - Récapitulatif du jour dans chaque carte : participants, personnes en covoiturage et nombre de véhicules.
 - Total des participants (conducteurs + passagers + participants directs) dans le détail par randonnée, l’export CSV et les pages d’événement.
-- Liste d’attente par date avec le nombre de passagers en attente de voiture, même sans véhicule proposé.
+- Liste d’attente par date et par créneau (matin, après-midi ou journée), avec le nombre de passagers en attente de voiture, même sans véhicule proposé.
+- Allocation automatique des voyageurs en attente compatibles lorsque le conducteur publie ou réactive un trajet, ou lorsqu’une place se libère.
 - Choix du conducteur affiché à côté de son nom : matin, après-midi ou journée.
 - Indicateur du nombre de passagers en attente lorsqu’un conducteur annule son trajet.
 - Administration des inscrits depuis le menu **Covoiturage > Participants**, avec modification ou suppression d’une ou plusieurs lignes.
@@ -42,7 +43,7 @@ Plugin WordPress PHP pour gérer les trajets et les places de covoiturage des ad
 - Indicateurs visuels du conducteur et des places.
 - Récapitulatif des participants sur place et en covoiturage.
 - Récapitulatif compact dans le bloc des trajets, avec détail par date et lieu et export CSV.
-- Choix regroupés dans **Mes choix** dans chaque carte trajet : direct/covoiturage, disponibilité, proposition de véhicule avec nombre de places, participation à un voyage ou liste d’attente.
+- Choix regroupés dans **Mes choix** dans chaque carte trajet : direct/covoiturage, disponibilité, proposition de véhicule avec nombre de places, participation à un voyage ou liste d’attente. Les options de covoiturage sont affichées après validation dans **Enregistrer mes choix**.
 - Connexion avec initiale du nom demandée uniquement en cas de prénom similaire.
 
 Les réservations sont gérées par période : un adhérent disponible toute la journée peut combiner le matin et l’après-midi sur des véhicules différents, tandis qu’une réservation pour la journée complète est exclusive.

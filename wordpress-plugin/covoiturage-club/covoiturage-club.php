@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Covoiturage du club
  * Description: Application privée de covoiturage pour les adhérents d’un club.
- * Version: 1.5.1
+ * Version: 1.5.2
  * Requires at least: 6.0
  * Requires PHP: 8.0
  * Author: Club
@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('COVOITURAGE_CLUB_VERSION', '1.5.1');
+define('COVOITURAGE_CLUB_VERSION', '1.5.2');
 define('COVOITURAGE_CLUB_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('COVOITURAGE_CLUB_PLUGIN_URL', plugin_dir_url(__FILE__));
 
@@ -684,27 +684,70 @@ function covoiturage_club_render_trip_choices($member, $date, $trip_id = 0)
     return ob_get_clean();
 }
 
-function covoiturage_club_render_waitlist_header($date)
+function covoiturage_club_render_participants_header($date)
 {
-    $waiting_members = covoiturage_club_db()->get_waitlist($date);
-    if (empty($waiting_members)) {
+    $db = covoiturage_club_db();
+    $people = array();
+    $add_person = function ($person, $label, $party_size = 1) use (&$people) {
+        $member_id = isset($person['member_id']) ? (int) $person['member_id'] : (int) $person['id'];
+        if (!isset($people[$member_id])) {
+            $people[$member_id] = array(
+                'member' => $person,
+                'labels' => array(),
+                'party_size' => 1,
+            );
+        }
+        if (!in_array($label, $people[$member_id]['labels'], true)) {
+            $people[$member_id]['labels'][] = $label;
+        }
+        $people[$member_id]['party_size'] = max($people[$member_id]['party_size'], (int) $party_size);
+    };
+
+    foreach ($db->list_members() as $member) {
+        if ($member['travel_mode'] === 'direct') {
+            $add_person($member, 'Direct sur place');
+        }
+    }
+    foreach ($db->get_waitlist($date) as $waiting_member) {
+        $period = isset($waiting_member['period']) ? $waiting_member['period'] : 'full_day';
+        $add_person($waiting_member, 'En attente (' . covoiturage_club_period_label($period) . ')', $waiting_member['party_size']);
+    }
+    foreach ($db->list_trips() as $trip) {
+        if ($trip['trip_date'] !== $date || $trip['status'] !== 'active') {
+            continue;
+        }
+        $period_label = covoiturage_club_period_label($trip['period']);
+        $driver = $db->get_driver($trip);
+        if ($driver) {
+            $add_person($driver, 'Conducteur (' . $period_label . ')');
+        }
+        foreach ($db->get_passengers((int) $trip['id']) as $passenger) {
+            $add_person($passenger, 'Passager (' . $period_label . ')', $passenger['party_size']);
+        }
+    }
+
+    if (empty($people)) {
         return '';
     }
+    $people = array_values($people);
+    usort($people, function ($a, $b) {
+        return strcasecmp($a['member']['first_name'], $b['member']['first_name']);
+    });
 
     ob_start();
     ?>
     <span class="cc-waitlist-header">
-        <span class="cc-waitlist-header-label">En attente de voiture :</span>
-        <?php foreach ($waiting_members as $waiting_member) : ?>
+        <span class="cc-waitlist-header-label">Participants :</span>
+        <?php foreach ($people as $person) : ?>
             <?php
-            $party_size = (int) $waiting_member['party_size'];
-            $waiting_name = covoiturage_club_member_name($waiting_member);
+            $party_size = max(1, (int) $person['party_size']);
+            $person_name = covoiturage_club_member_name($person['member']);
             if ($party_size > 1) {
-                $waiting_name .= ' (+' . ($party_size - 1) . ')';
+                $person_name .= ' (+' . ($party_size - 1) . ')';
             }
-            $waiting_period = isset($waiting_member['period']) ? $waiting_member['period'] : 'full_day';
+            $person_labels = implode(' · ', $person['labels']);
             ?>
-            <span class="cc-waitlist-header-item"><?php echo esc_html($waiting_name); ?> — <?php echo esc_html(covoiturage_club_period_label($waiting_period)); ?></span>
+            <span class="cc-waitlist-header-item"><?php echo esc_html($person_name . ' — ' . $person_labels); ?></span>
         <?php endforeach; ?>
     </span>
     <?php
@@ -718,7 +761,7 @@ function covoiturage_club_render_empty_trip_card($date, $destination, $member)
     <article class="cc-trip-card cc-empty-trip-card" id="cc-date-<?php echo esc_attr($date); ?>" data-date="<?php echo esc_attr($date); ?>">
         <div class="cc-trip-header">
             <h3><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($date))); ?></h3>
-            <?php echo covoiturage_club_render_waitlist_header($date); ?>
+            <?php echo covoiturage_club_render_participants_header($date); ?>
             <span class="cc-trip-destination"><?php echo esc_html($destination ? $destination : 'Destination non renseignée'); ?></span>
         </div>
         <p class="cc-empty-state">Aucun trajet pour le moment.</p>
@@ -846,7 +889,7 @@ function covoiturage_club_render_trip($trip, $member)
     <article class="cc-trip-card" id="cc-trip-<?php echo (int) $trip['id']; ?>" data-date="<?php echo esc_attr($trip['trip_date']); ?>">
         <div class="cc-trip-header">
             <h3><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($trip['trip_date']))); ?></h3>
-            <?php echo covoiturage_club_render_waitlist_header($trip['trip_date']); ?>
+            <?php echo covoiturage_club_render_participants_header($trip['trip_date']); ?>
             <?php if ($destination) : ?>
                 <span class="cc-trip-destination"><?php echo esc_html($destination); ?></span>
             <?php else : ?>

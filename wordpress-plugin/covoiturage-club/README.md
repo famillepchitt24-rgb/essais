@@ -45,7 +45,7 @@ Plugin WordPress PHP pour gérer les trajets et les places de covoiturage des ad
 - Récapitulatif compact dans le bloc des trajets, avec détail par date et lieu et export CSV.
 - Choix regroupés dans **Mes choix** dans chaque carte trajet : direct/covoiturage, disponibilité, proposition de véhicule avec nombre de places, participation à un voyage ou liste d’attente. Les options de covoiturage sont affichées après validation dans **Enregistrer mes choix**.
 - Après **Enregistrer mes choix**, retour à la page d’origine avec le bloc concerné ouvert et la vue complète conservée.
-- Les voyageurs en attente et leur créneau sont affichés dans l’en-tête de la date, entre la date et le lieu de randonnée.
+- Les participants directs, conducteurs, passagers et voyageurs en attente avec leur statut ou leur créneau sont affichés dans l’en-tête de la date, entre la date et le lieu de randonnée.
 - Connexion avec initiale du nom demandée uniquement en cas de prénom similaire.
 
 Les réservations sont gérées par période : un adhérent disponible toute la journée peut combiner le matin et l’après-midi sur des véhicules différents, tandis qu’une réservation pour la journée complète est exclusive.

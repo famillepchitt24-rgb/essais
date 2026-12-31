@@ -206,6 +206,26 @@
   text-transform: capitalize;
 }
 
+.cc-waitlist-header {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  color: #765500;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.cc-waitlist-header-label {
+  color: #52746a;
+}
+
+.cc-waitlist-header-item {
+  padding: 3px 8px;
+  background: #fff4d6;
+  border-radius: 999px;
+}
+
 .cc-badge {
   display: inline-flex;
   padding: 5px 10px;

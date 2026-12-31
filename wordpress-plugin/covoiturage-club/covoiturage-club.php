@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Covoiturage du club
  * Description: Application privée de covoiturage pour les adhérents d’un club.
- * Version: 1.5.0
+ * Version: 1.5.1
  * Requires at least: 6.0
  * Requires PHP: 8.0
  * Author: Club
@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('COVOITURAGE_CLUB_VERSION', '1.5.0');
+define('COVOITURAGE_CLUB_VERSION', '1.5.1');
 define('COVOITURAGE_CLUB_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('COVOITURAGE_CLUB_PLUGIN_URL', plugin_dir_url(__FILE__));
 
@@ -105,10 +105,27 @@ function covoiturage_club_token($action)
     return hash_hmac('sha256', $action . '|' . $member_id, wp_salt('auth'));
 }
 
+function covoiturage_club_current_url()
+{
+    if (empty($_SERVER['REQUEST_URI'])) {
+        return covoiturage_club_content_url();
+    }
+    $home = wp_parse_url(home_url());
+    if (empty($home['scheme']) || empty($home['host'])) {
+        return covoiturage_club_content_url();
+    }
+    $url = $home['scheme'] . '://' . $home['host'];
+    if (!empty($home['port'])) {
+        $url .= ':' . $home['port'];
+    }
+    return $url . wp_unslash($_SERVER['REQUEST_URI']);
+}
+
 function covoiturage_club_form_hidden($action)
 {
     echo '<input type="hidden" name="covoiturage_action" value="' . esc_attr($action) . '">';
     echo '<input type="hidden" name="covoiturage_token" value="' . esc_attr(covoiturage_club_token($action)) . '">';
+    echo '<input type="hidden" name="return_url" value="' . esc_attr(covoiturage_club_current_url()) . '">';
 }
 
 function covoiturage_club_verify_token($action)
@@ -165,9 +182,52 @@ function covoiturage_club_content_url()
     return home_url('/');
 }
 
+function covoiturage_club_choices_open_key($date, $trip_id = 0)
+{
+    if ($trip_id) {
+        return 'trip-' . (int) $trip_id;
+    }
+    return $date ? 'date-' . $date : '';
+}
+
+function covoiturage_club_choices_is_open($date, $trip_id = 0)
+{
+    $open = isset($_GET['cc_choices_open']) ? sanitize_text_field(wp_unslash($_GET['cc_choices_open'])) : '';
+    if ($open === '') {
+        return false;
+    }
+    $date_key = $date ? 'date-' . $date : '';
+    return $open === covoiturage_club_choices_open_key($date, $trip_id) || ($date_key !== '' && $open === $date_key);
+}
+
 function covoiturage_club_redirect()
 {
-    wp_safe_redirect(covoiturage_club_content_url());
+    $url = covoiturage_club_content_url();
+    $action = isset($_POST['covoiturage_action']) ? sanitize_key(wp_unslash($_POST['covoiturage_action'])) : '';
+
+    if ($action !== 'login' && $action !== 'logout') {
+        $return_url = isset($_POST['return_url']) ? esc_url_raw(wp_unslash($_POST['return_url'])) : '';
+        $referer = $return_url ? $return_url : wp_get_referer();
+        if ($referer) {
+            $url = wp_validate_redirect($referer, $url);
+        }
+        $date = isset($_POST['trip_date']) ? sanitize_text_field(wp_unslash($_POST['trip_date'])) : '';
+        if ($date && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+            $date = '';
+        }
+        $trip_id = isset($_POST['trip_id']) ? absint($_POST['trip_id']) : 0;
+        $open_key = covoiturage_club_choices_open_key($date, $trip_id);
+        if ($open_key !== '') {
+            if (false !== strpos($url, '#')) {
+                $url = substr($url, 0, strpos($url, '#'));
+            }
+            $url = remove_query_arg('cc_choices_open', $url);
+            $url = add_query_arg('cc_choices_open', $open_key, $url);
+            $url .= strpos($open_key, 'date-') === 0 ? '#cc-trips' : '#cc-' . $open_key;
+        }
+    }
+
+    wp_safe_redirect($url);
     exit;
 }
 
@@ -568,11 +628,12 @@ function covoiturage_club_render_trip_choices($member, $date, $trip_id = 0)
 
     ob_start();
     ?>
-    <details class="cc-trip-choices">
+    <details class="cc-trip-choices" <?php echo covoiturage_club_choices_is_open($date, $trip_id) ? 'open' : ''; ?>>
         <summary>Mes choix</summary>
         <form method="post" class="cc-choice-form">
             <?php covoiturage_club_form_hidden('set_mode'); ?>
             <input type="hidden" name="trip_date" value="<?php echo esc_attr($date); ?>">
+            <input type="hidden" name="trip_id" value="<?php echo (int) $trip_id; ?>">
             <label for="cc-travel-mode-<?php echo (int) $member['id'] . '-' . esc_attr($date); ?>">Je vais...</label>
             <select id="cc-travel-mode-<?php echo (int) $member['id'] . '-' . esc_attr($date); ?>" name="travel_mode">
                 <option value="direct" <?php selected($member['travel_mode'], 'direct'); ?>>Direct sur place</option>
@@ -590,6 +651,7 @@ function covoiturage_club_render_trip_choices($member, $date, $trip_id = 0)
             <form method="post" class="cc-choice-form">
                 <?php covoiturage_club_form_hidden('create_trip'); ?>
                 <input type="hidden" name="trip_date" value="<?php echo esc_attr($date); ?>">
+                <input type="hidden" name="trip_id" value="<?php echo (int) $trip_id; ?>">
                 <label for="cc-offer-seats-<?php echo esc_attr($date); ?>">Places passagers</label>
                 <select id="cc-offer-seats-<?php echo esc_attr($date); ?>" name="seats">
                     <option value="2">2 places</option>
@@ -610,7 +672,7 @@ function covoiturage_club_render_trip_choices($member, $date, $trip_id = 0)
                     <button class="cc-button cc-button-primary" type="submit">Je rejoins un voyage</button>
                 </form>
             <?php else : ?>
-                <?php echo covoiturage_club_render_waitlist_form($date, $member); ?>
+                <?php echo covoiturage_club_render_waitlist_form($date, $member, $trip_id); ?>
             <?php endif; ?>
         <?php elseif ($member['travel_mode'] === 'direct') : ?>
             <p>Vous avez choisi de vous rendre directement sur place. Vous ne pouvez ni proposer un véhicule ni rejoindre un voyage.</p>
@@ -622,13 +684,41 @@ function covoiturage_club_render_trip_choices($member, $date, $trip_id = 0)
     return ob_get_clean();
 }
 
+function covoiturage_club_render_waitlist_header($date)
+{
+    $waiting_members = covoiturage_club_db()->get_waitlist($date);
+    if (empty($waiting_members)) {
+        return '';
+    }
+
+    ob_start();
+    ?>
+    <span class="cc-waitlist-header">
+        <span class="cc-waitlist-header-label">En attente de voiture :</span>
+        <?php foreach ($waiting_members as $waiting_member) : ?>
+            <?php
+            $party_size = (int) $waiting_member['party_size'];
+            $waiting_name = covoiturage_club_member_name($waiting_member);
+            if ($party_size > 1) {
+                $waiting_name .= ' (+' . ($party_size - 1) . ')';
+            }
+            $waiting_period = isset($waiting_member['period']) ? $waiting_member['period'] : 'full_day';
+            ?>
+            <span class="cc-waitlist-header-item"><?php echo esc_html($waiting_name); ?> — <?php echo esc_html(covoiturage_club_period_label($waiting_period)); ?></span>
+        <?php endforeach; ?>
+    </span>
+    <?php
+    return ob_get_clean();
+}
+
 function covoiturage_club_render_empty_trip_card($date, $destination, $member)
 {
     ob_start();
     ?>
-    <article class="cc-trip-card cc-empty-trip-card" data-date="<?php echo esc_attr($date); ?>">
+    <article class="cc-trip-card cc-empty-trip-card" id="cc-date-<?php echo esc_attr($date); ?>" data-date="<?php echo esc_attr($date); ?>">
         <div class="cc-trip-header">
             <h3><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($date))); ?></h3>
+            <?php echo covoiturage_club_render_waitlist_header($date); ?>
             <span class="cc-trip-destination"><?php echo esc_html($destination ? $destination : 'Destination non renseignée'); ?></span>
         </div>
         <p class="cc-empty-state">Aucun trajet pour le moment.</p>
@@ -656,7 +746,7 @@ function covoiturage_club_date_has_available_trip($trips)
     return false;
 }
 
-function covoiturage_club_render_waitlist_form($date, $member)
+function covoiturage_club_render_waitlist_form($date, $member, $trip_id = 0)
 {
     $db = covoiturage_club_db();
     $waiting_members = $db->get_waitlist($date);
@@ -696,6 +786,7 @@ function covoiturage_club_render_waitlist_form($date, $member)
             <form method="post">
                 <?php covoiturage_club_form_hidden('leave_waitlist'); ?>
                 <input type="hidden" name="trip_date" value="<?php echo esc_attr($date); ?>">
+                <input type="hidden" name="trip_id" value="<?php echo (int) $trip_id; ?>">
                 <button class="cc-button cc-button-quiet" type="submit">Je me désiste de la liste d’attente</button>
             </form>
         <?php elseif (!covoiturage_club_carpool_choices_validated($date, $member)) : ?>
@@ -705,6 +796,7 @@ function covoiturage_club_render_waitlist_form($date, $member)
             <form method="post" class="cc-choice-form">
                 <?php covoiturage_club_form_hidden('join_waitlist'); ?>
                 <input type="hidden" name="trip_date" value="<?php echo esc_attr($date); ?>">
+                <input type="hidden" name="trip_id" value="<?php echo (int) $trip_id; ?>">
                 <input type="hidden" name="period" value="<?php echo esc_attr($requested_period); ?>">
                 <label for="cc-waitlist-party-<?php echo esc_attr($date); ?>">Nombre de places</label>
                 <select id="cc-waitlist-party-<?php echo esc_attr($date); ?>" name="party_size">
@@ -751,9 +843,10 @@ function covoiturage_club_render_trip($trip, $member)
 
     ob_start();
     ?>
-    <article class="cc-trip-card" data-date="<?php echo esc_attr($trip['trip_date']); ?>">
+    <article class="cc-trip-card" id="cc-trip-<?php echo (int) $trip['id']; ?>" data-date="<?php echo esc_attr($trip['trip_date']); ?>">
         <div class="cc-trip-header">
             <h3><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($trip['trip_date']))); ?></h3>
+            <?php echo covoiturage_club_render_waitlist_header($trip['trip_date']); ?>
             <?php if ($destination) : ?>
                 <span class="cc-trip-destination"><?php echo esc_html($destination); ?></span>
             <?php else : ?>

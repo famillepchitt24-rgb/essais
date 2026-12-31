@@ -522,7 +522,10 @@ function covoiturage_club_render_vehicle($trip, $driver, $passengers)
                 </g>
             <?php endforeach; ?>
         </svg>
-        <p class="cc-vehicle-caption">Véhicule — <?php echo esc_html($period_label); ?> · <?php echo (int) $trip['seats']; ?> places passagers</p>
+        <p class="cc-vehicle-caption">
+            <strong>Conducteur : <?php echo esc_html($driver_name); ?></strong><br>
+            Véhicule — <?php echo esc_html($period_label); ?> · <?php echo (int) $trip['seats']; ?> places passagers<?php echo $trip['status'] === 'cancelled' ? ' · Annulé' : ''; ?>
+        </p>
         <div class="cc-vehicle-legend">
             <span class="cc-vehicle-legend-item"><span class="cc-legend-swatch cc-legend-driver"></span>Conducteur</span>
             <span class="cc-vehicle-legend-item"><span class="cc-legend-swatch cc-legend-occupied"></span>Occupé</span>
@@ -954,10 +957,9 @@ function covoiturage_club_render_waitlist_form($date, $member, $trip_id = 0)
     return ob_get_clean();
 }
 
-function covoiturage_club_render_trip($trip, $member, $vehicle_trips = null)
+function covoiturage_club_render_trip_details($trip, $member)
 {
     $db = covoiturage_club_db();
-    $driver = $db->get_driver($trip);
     $passengers = $db->get_passengers((int) $trip['id']);
     $occupied = 0;
     foreach ($passengers as $passenger) {
@@ -978,103 +980,99 @@ function covoiturage_club_render_trip($trip, $member, $vehicle_trips = null)
         && $db->period_allowed($member['availability'], $trip['period'])
         && $trip['trip_date'] >= current_time('Y-m-d')
         && !$db->trip_has_conflict((int) $member['id'], $trip['trip_date'], (int) $trip['id'], $trip['period']);
-    $driver_name = $driver ? covoiturage_club_member_name($driver) : 'Conducteur inconnu';
-    $period_label = covoiturage_club_period_label($trip['period']);
-    $destination = covoiturage_club_agenda_destination($trip['trip_date']);
-    $day_stats = $db->get_date_stats($trip['trip_date']);
-    $driver_choice_label = $driver ? $period_label : '';
-    if ($vehicle_trips === null) {
-        $vehicle_trips = array($trip);
-    }
 
     ob_start();
     ?>
-    <article class="cc-trip-card" id="cc-trip-<?php echo (int) $trip['id']; ?>" data-date="<?php echo esc_attr($trip['trip_date']); ?>">
+    <?php if (!$is_cancelled) : ?>
+        <p class="cc-seat-count">
+            <?php echo $available === 0 ? 'Toutes les places sont occupées' : $available . ' place' . ($available > 1 ? 's' : '') . ' disponible' . ($available > 1 ? 's' : ''); ?>
+        </p>
+    <?php endif; ?>
+    <?php if ($passengers) : ?>
+        <p class="cc-passenger-line">Voyageurs :
+            <?php
+            $names = array();
+            foreach ($passengers as $passenger) {
+                $name = covoiturage_club_member_name($passenger);
+                if ((int) $passenger['party_size'] > 1) {
+                    $name .= ' (+' . ((int) $passenger['party_size'] - 1) . ')';
+                }
+                $names[] = $name;
+            }
+            echo esc_html(implode(', ', $names));
+            ?>
+        </p>
+    <?php endif; ?>
+    <?php if ($is_cancelled) : ?>
+        <p class="cc-cancelled-indicator">Trajet annulé — <?php echo (int) $occupied; ?> passager<?php echo $occupied > 1 ? 's' : ''; ?> en attente de places</p>
+        <?php if ($is_driver) : ?>
+            <form method="post">
+                <?php covoiturage_club_form_hidden('reactivate_trip'); ?>
+                <input type="hidden" name="trip_id" value="<?php echo (int) $trip['id']; ?>">
+                <button class="cc-button cc-button-primary" type="submit">Reproposer le trajet</button>
+            </form>
+        <?php else : ?>
+            <button class="cc-button cc-button-quiet" type="button" disabled>Trajet annulé</button>
+        <?php endif; ?>
+    <?php elseif ($is_driver) : ?>
+        <form method="post">
+            <?php covoiturage_club_form_hidden('delete_trip'); ?>
+            <input type="hidden" name="trip_id" value="<?php echo (int) $trip['id']; ?>">
+            <button class="cc-button cc-button-danger" type="submit">Annuler le trajet</button>
+        </form>
+    <?php elseif ($is_passenger) : ?>
+        <form method="post">
+            <?php covoiturage_club_form_hidden('leave_trip'); ?>
+            <input type="hidden" name="trip_id" value="<?php echo (int) $trip['id']; ?>">
+            <button class="cc-button cc-button-quiet" type="submit">Je me désiste</button>
+        </form>
+    <?php elseif ($member['travel_mode'] === 'direct') : ?>
+        <p class="cc-direct-message">Vous avez choisi de vous rendre directement sur place. Vous ne pouvez pas rejoindre un voyage.</p>
+    <?php elseif (!$can_join) : ?>
+        <button class="cc-button cc-button-quiet" type="button" disabled>
+            <?php echo $available === 0 ? 'Trajet complet' : ($trip['trip_date'] < current_time('Y-m-d') ? 'Trajet passé' : 'Déjà engagé ce jour'); ?>
+        </button>
+    <?php endif; ?>
+    <?php echo covoiturage_club_render_trip_choices($member, $trip['trip_date'], (int) $trip['id']); ?>
+    <?php
+    return ob_get_clean();
+}
+
+function covoiturage_club_render_date_card($date, $trips, $member)
+{
+    $db = covoiturage_club_db();
+    $destination = covoiturage_club_agenda_destination($date);
+    $day_stats = $db->get_date_stats($date);
+
+    ob_start();
+    ?>
+    <article class="cc-trip-card cc-date-trip-card" id="cc-date-<?php echo esc_attr($date); ?>" data-date="<?php echo esc_attr($date); ?>">
         <div class="cc-trip-header">
-            <h3><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($trip['trip_date']))); ?></h3>
-            <?php echo covoiturage_club_render_participants_header($trip['trip_date']); ?>
+            <h3><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($date))); ?></h3>
+            <?php echo covoiturage_club_render_participants_header($date); ?>
             <?php if ($destination) : ?>
                 <span class="cc-trip-destination"><?php echo esc_html($destination); ?></span>
             <?php else : ?>
                 <span class="cc-trip-destination cc-destination-empty">Destination à renseigner</span>
             <?php endif; ?>
-            <span class="cc-badge"><?php echo esc_html($period_label); ?></span>
-            <?php if ($is_cancelled) : ?>
-                <span class="cc-badge cc-badge-cancelled">Annulé</span>
-            <?php endif; ?>
         </div>
-        <p class="cc-driver-line">Conducteur : <?php echo esc_html($driver_name); ?>
-            <?php if ($driver_choice_label !== '') : ?>
-                <span class="cc-driver-choice"><?php echo esc_html($driver_choice_label); ?></span>
-            <?php endif; ?>
-        </p>
         <div class="cc-day-recap">
             <span>Participants totaux : <strong><?php echo (int) $day_stats['total_participants']; ?></strong></span>
             <span>En covoiturage : <strong><?php echo (int) $day_stats['carpool']; ?></strong></span>
             <span>Véhicules : <strong><?php echo (int) $day_stats['vehicles']; ?></strong></span>
         </div>
-        <?php if (!empty($vehicle_trips)) : ?>
-            <div class="cc-vehicles">
-                <?php foreach ($vehicle_trips as $vehicle_trip) : ?>
-                    <?php
-                    $vehicle_driver = $db->get_driver($vehicle_trip);
-                    $vehicle_passengers = $db->get_passengers((int) $vehicle_trip['id']);
-                    echo covoiturage_club_render_vehicle($vehicle_trip, $vehicle_driver, $vehicle_passengers);
-                    ?>
-                <?php endforeach; ?>
-            </div>
-        <?php endif; ?>
-        <?php if (!$is_cancelled) : ?>
-            <p class="cc-seat-count">
-                <?php echo $available === 0 ? 'Toutes les places sont occupées' : $available . ' place' . ($available > 1 ? 's' : '') . ' disponible' . ($available > 1 ? 's' : ''); ?>
-            </p>
-        <?php endif; ?>
-        <?php if ($passengers) : ?>
-            <p class="cc-passenger-line">Voyageurs :
+        <div class="cc-vehicles">
+            <?php foreach ($trips as $trip) : ?>
                 <?php
-                $names = array();
-                foreach ($passengers as $passenger) {
-                    $name = covoiturage_club_member_name($passenger);
-                    if ((int) $passenger['party_size'] > 1) {
-                        $name .= ' (+' . ((int) $passenger['party_size'] - 1) . ')';
-                    }
-                    $names[] = $name;
-                }
-                echo esc_html(implode(', ', $names));
+                $driver = $db->get_driver($trip);
+                $passengers = $db->get_passengers((int) $trip['id']);
                 ?>
-            </p>
-        <?php endif; ?>
-        <?php if ($is_cancelled) : ?>
-            <p class="cc-cancelled-indicator">Trajet annulé — <?php echo (int) $occupied; ?> passager<?php echo $occupied > 1 ? 's' : ''; ?> en attente de places</p>
-            <?php if ($is_driver) : ?>
-                <form method="post">
-                    <?php covoiturage_club_form_hidden('reactivate_trip'); ?>
-                    <input type="hidden" name="trip_id" value="<?php echo (int) $trip['id']; ?>">
-                    <button class="cc-button cc-button-primary" type="submit">Reproposer le trajet</button>
-                </form>
-            <?php else : ?>
-                <button class="cc-button cc-button-quiet" type="button" disabled>Trajet annulé</button>
-            <?php endif; ?>
-        <?php elseif ($is_driver) : ?>
-            <form method="post">
-                <?php covoiturage_club_form_hidden('delete_trip'); ?>
-                <input type="hidden" name="trip_id" value="<?php echo (int) $trip['id']; ?>">
-                <button class="cc-button cc-button-danger" type="submit">Annuler le trajet</button>
-            </form>
-        <?php elseif ($is_passenger) : ?>
-            <form method="post">
-                <?php covoiturage_club_form_hidden('leave_trip'); ?>
-                <input type="hidden" name="trip_id" value="<?php echo (int) $trip['id']; ?>">
-                <button class="cc-button cc-button-quiet" type="submit">Je me désiste</button>
-            </form>
-        <?php elseif ($member['travel_mode'] === 'direct') : ?>
-            <p class="cc-direct-message">Vous avez choisi de vous rendre directement sur place. Vous ne pouvez pas rejoindre un voyage.</p>
-        <?php elseif (!$can_join) : ?>
-            <button class="cc-button cc-button-quiet" type="button" disabled>
-                <?php echo $available === 0 ? 'Trajet complet' : ($trip['trip_date'] < current_time('Y-m-d') ? 'Trajet passé' : 'Déjà engagé ce jour'); ?>
-            </button>
-        <?php endif; ?>
-        <?php echo covoiturage_club_render_trip_choices($member, $trip['trip_date'], (int) $trip['id']); ?>
+                <div class="cc-vehicle-unit" id="cc-trip-<?php echo (int) $trip['id']; ?>">
+                    <?php echo covoiturage_club_render_vehicle($trip, $driver, $passengers); ?>
+                    <?php echo covoiturage_club_render_trip_details($trip, $member); ?>
+                </div>
+            <?php endforeach; ?>
+        </div>
     </article>
     <?php
     return ob_get_clean();
@@ -1328,10 +1326,7 @@ function covoiturage_club_shortcode()
                     <?php if (empty($trips_by_date[$date])) : ?>
                         <?php echo covoiturage_club_render_empty_trip_card($date, covoiturage_club_agenda_destination($date), $member); ?>
                     <?php else : ?>
-                        <?php $date_trips = $trips_by_date[$date]; ?>
-                        <?php foreach ($date_trips as $index => $trip) : ?>
-                            <?php echo covoiturage_club_render_trip($trip, $member, $index === 0 ? $date_trips : array()); ?>
-                        <?php endforeach; ?>
+                        <?php echo covoiturage_club_render_date_card($date, $trips_by_date[$date], $member); ?>
                     <?php endif; ?>
                 <?php endforeach; ?>
             <?php endif; ?>

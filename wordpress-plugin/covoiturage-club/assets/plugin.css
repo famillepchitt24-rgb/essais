@@ -404,6 +404,14 @@
   text-align: center;
 }
 
+.cc-vehicle-unit {
+  min-width: 0;
+}
+
+.cc-vehicle-caption strong {
+  color: #174a3c;
+}
+
 .cc-vehicle-svg {
   display: block;
   width: min(100%, 240px);

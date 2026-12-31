@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Covoiturage du club
  * Description: Application privée de covoiturage pour les adhérents d’un club.
- * Version: 1.5.2
+ * Version: 1.5.3
  * Requires at least: 6.0
  * Requires PHP: 8.0
  * Author: Club
@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('COVOITURAGE_CLUB_VERSION', '1.5.2');
+define('COVOITURAGE_CLUB_VERSION', '1.5.3');
 define('COVOITURAGE_CLUB_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('COVOITURAGE_CLUB_PLUGIN_URL', plugin_dir_url(__FILE__));
 
@@ -427,11 +427,111 @@ function covoiturage_club_handle_post()
 }
 add_action('init', 'covoiturage_club_handle_post', 20);
 
-function covoiturage_club_car_icon($kind, $label, $visible_label)
+function covoiturage_club_vehicle_seat_layout($trip, $passengers)
 {
-    return '<span class="cc-seat cc-' . esc_attr($kind) . '" title="' . esc_attr($label) . '">'
-        . '<svg class="cc-car cc-' . esc_attr($kind) . '" role="img" aria-label="' . esc_attr($label) . '"><use href="#cc-icon-car"></use></svg>'
-        . '<span class="cc-seat-label">' . esc_html($visible_label) . '</span></span>';
+    $proposed_seats = (int) $trip['seats'];
+    $layout = array(
+        array('key' => 'front', 'label' => 'Siège passager avant', 'offered' => true),
+        array('key' => 'rear_left', 'label' => 'Siège arrière gauche', 'offered' => $proposed_seats >= 2),
+        array('key' => 'rear_right', 'label' => 'Siège arrière droit', 'offered' => $proposed_seats >= 3),
+        array('key' => 'rear_middle', 'label' => 'Siège arrière milieu', 'offered' => $proposed_seats >= 4),
+    );
+    $offered_indexes = array();
+    foreach ($layout as $index => $seat) {
+        $layout[$index]['status'] = $seat['offered'] ? 'available' : 'blocked';
+        if ($seat['offered']) {
+            $offered_indexes[] = $index;
+        }
+    }
+
+    $offered_index = 0;
+    foreach ($passengers as $passenger) {
+        $party_size = (int) $passenger['party_size'];
+        $passenger_name = covoiturage_club_member_name($passenger);
+        for ($index = 0; $index < $party_size; $index++) {
+            if (!isset($offered_indexes[$offered_index])) {
+                break;
+            }
+            $layout_index = $offered_indexes[$offered_index];
+            $layout[$layout_index]['status'] = 'occupied';
+            $layout[$layout_index]['passenger_name'] = $passenger_name;
+            $offered_index++;
+        }
+    }
+    return $layout;
+}
+
+function covoiturage_club_render_vehicle($trip, $driver, $passengers)
+{
+    $period = in_array($trip['period'], array('morning', 'afternoon', 'full_day'), true) ? $trip['period'] : 'full_day';
+    $period_label = covoiturage_club_period_label($period);
+    $driver_name = $driver ? covoiturage_club_member_name($driver) : 'Conducteur inconnu';
+    $layout = covoiturage_club_vehicle_seat_layout($trip, $passengers);
+    $positions = array(
+        'front' => array(165, 155),
+        'rear_left' => array(65, 245),
+        'rear_right' => array(175, 245),
+        'rear_middle' => array(120, 245),
+    );
+    $occupied = 0;
+    $available = 0;
+    foreach ($layout as $seat) {
+        if ($seat['status'] === 'occupied') {
+            $occupied++;
+        } elseif ($seat['status'] === 'available') {
+            $available++;
+        }
+    }
+    $aria_label = 'Véhicule ' . $period_label . ' de ' . $driver_name . ' : ' . (int) $trip['seats'] . ' places passager proposées, ' . $occupied . ' occupées, ' . $available . ' libres.';
+
+    ob_start();
+    ?>
+    <div class="cc-vehicle cc-vehicle-<?php echo esc_attr($period); ?>">
+        <svg class="cc-vehicle-svg" viewBox="0 0 240 360" role="img" aria-label="<?php echo esc_attr($aria_label); ?>">
+            <rect class="cc-vehicle-body" x="30" y="10" width="180" height="340" rx="60"></rect>
+            <path class="cc-vehicle-window" d="M55 65 Q120 30 185 65 L175 110 H65 Z"></path>
+            <path class="cc-vehicle-window" d="M65 285 H175 L185 320 Q120 345 55 320 Z"></path>
+            <g class="cc-vehicle-seat cc-vehicle-seat-driver" transform="translate(75 155)">
+                <title><?php echo esc_html('Conducteur : ' . $driver_name); ?></title>
+                <rect class="cc-vehicle-seat-shape" x="-23" y="-28" width="46" height="56" rx="13"></rect>
+                <g class="cc-steering-wheel">
+                    <circle cx="0" cy="0" r="17"></circle>
+                    <path d="M-17 0H17M0-17V17M-12-12L12 12M-12 12L12-12"></path>
+                    <circle class="cc-steering-hub" cx="0" cy="0" r="4"></circle>
+                </g>
+            </g>
+            <?php foreach ($layout as $seat) : ?>
+                <?php
+                $position = $positions[$seat['key']];
+                if ($seat['status'] === 'occupied') {
+                    $seat_label = $seat['label'] . ' : ' . $seat['passenger_name'];
+                } elseif ($seat['status'] === 'blocked') {
+                    $seat_label = $seat['label'] . ' : non proposé';
+                } else {
+                    $seat_label = $seat['label'] . ' : libre';
+                }
+                ?>
+                <g class="cc-vehicle-seat cc-vehicle-seat-<?php echo esc_attr($seat['status']); ?>" transform="translate(<?php echo (int) $position[0]; ?> <?php echo (int) $position[1]; ?>)">
+                    <title><?php echo esc_html($seat_label); ?></title>
+                    <rect class="cc-vehicle-seat-shape" x="-23" y="-28" width="46" height="56" rx="13"></rect>
+                    <?php if ($seat['status'] === 'blocked') : ?>
+                        <path class="cc-vehicle-seat-cross" d="M-14 -18 L14 18 M14 -18 L-14 18"></path>
+                    <?php else : ?>
+                        <circle class="cc-vehicle-seat-indicator" cx="0" cy="0" r="6"></circle>
+                    <?php endif; ?>
+                </g>
+            <?php endforeach; ?>
+        </svg>
+        <p class="cc-vehicle-caption">Véhicule — <?php echo esc_html($period_label); ?> · <?php echo (int) $trip['seats']; ?> places passagers</p>
+        <div class="cc-vehicle-legend">
+            <span class="cc-vehicle-legend-item"><span class="cc-legend-swatch cc-legend-driver"></span>Conducteur</span>
+            <span class="cc-vehicle-legend-item"><span class="cc-legend-swatch cc-legend-occupied"></span>Occupé</span>
+            <span class="cc-vehicle-legend-item"><span class="cc-legend-swatch cc-legend-available"></span>Libre</span>
+            <span class="cc-vehicle-legend-item"><span class="cc-legend-swatch cc-legend-blocked"></span>Non proposé</span>
+        </div>
+    </div>
+    <?php
+    return ob_get_clean();
 }
 
 function covoiturage_club_event_destination($post_id)
@@ -910,20 +1010,8 @@ function covoiturage_club_render_trip($trip, $member)
             <span>En covoiturage : <strong><?php echo (int) $day_stats['carpool']; ?></strong></span>
             <span>Véhicules : <strong><?php echo (int) $day_stats['vehicles']; ?></strong></span>
         </div>
-        <div class="cc-seats">
-            <?php echo covoiturage_club_car_icon('driver', 'Conducteur : ' . $driver_name, 'Conducteur'); ?>
-            <?php foreach ($passengers as $passenger) : ?>
-                <?php
-                $passenger_name = covoiturage_club_member_name($passenger);
-                $party_size = (int) $passenger['party_size'];
-                for ($index = 0; $index < $party_size; $index++) {
-                    echo covoiturage_club_car_icon('occupied', 'Place occupée : ' . $passenger_name, $passenger['first_name']);
-                }
-                ?>
-            <?php endforeach; ?>
-            <?php for ($index = $occupied; $index < (int) $trip['seats']; $index++) : ?>
-                <?php echo covoiturage_club_car_icon('available', 'Place disponible', 'Libre'); ?>
-            <?php endfor; ?>
+        <div class="cc-vehicles">
+            <?php echo covoiturage_club_render_vehicle($trip, $driver, $passengers); ?>
         </div>
         <?php if (!$is_cancelled) : ?>
             <p class="cc-seat-count">
@@ -1193,16 +1281,6 @@ function covoiturage_club_shortcode()
 
     ob_start();
     ?>
-    <svg class="cc-svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        <symbol id="cc-icon-car" viewBox="0 0 64 40">
-            <path d="M7 23 11 13c1.5-3.5 4-5 8-5h26c4 0 6.5 1.5 8.5 5l5 10v9h-7v-4H14v4H7v-9Z" fill="currentColor"/>
-            <path d="M17 13h30l4 8H13l4-8Z" fill="#fff" opacity=".85"/>
-            <circle cx="18" cy="25" r="4" fill="currentColor"/>
-            <circle cx="46" cy="25" r="4" fill="currentColor"/>
-            <circle cx="18" cy="25" r="1.5" fill="#fff"/>
-            <circle cx="46" cy="25" r="1.5" fill="#fff"/>
-        </symbol>
-    </svg>
     <div class="cc-member-bar">
         <span><?php echo esc_html(covoiturage_club_member_name($member)); ?></span>
         <form method="post">

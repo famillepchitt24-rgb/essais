@@ -1,10 +1,3 @@
-.cc-svg-defs {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-}
-
 .cc-card {
   margin-bottom: 20px;
   padding: clamp(18px, 4vw, 28px);
@@ -397,45 +390,154 @@
   margin-bottom: 4px;
 }
 
-.cc-seats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
+.cc-vehicles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 18px;
   margin: 14px 0;
 }
 
-.cc-seat {
-  display: grid;
-  width: 66px;
-  justify-items: center;
-  gap: 2px;
+.cc-vehicle {
+  width: 100%;
+  max-width: 280px;
+  margin: 0 auto;
+  text-align: center;
 }
 
-.cc-car {
-  width: 50px;
-  height: 32px;
+.cc-vehicle-svg {
+  display: block;
+  width: min(100%, 240px);
+  height: auto;
+  margin: 0 auto;
 }
 
-.cc-driver {
-  color: #174a3c;
+.cc-vehicle-body {
+  stroke-width: 4;
 }
 
-.cc-occupied {
-  color: #2563eb;
+.cc-vehicle-morning .cc-vehicle-body {
+  fill: #fde68a;
+  stroke: #d97706;
 }
 
-.cc-available {
-  color: #a7b5ae;
+.cc-vehicle-afternoon .cc-vehicle-body {
+  fill: #bfdbfe;
+  stroke: #2563eb;
 }
 
-.cc-seat-label {
-  max-width: 70px;
-  overflow: hidden;
+.cc-vehicle-full_day .cc-vehicle-body {
+  fill: #bbf7d0;
+  stroke: #16a34a;
+}
+
+.cc-vehicle-window {
+  fill: #fff;
+  stroke: #64748b;
+  stroke-width: 2;
+  opacity: 0.72;
+}
+
+.cc-vehicle-seat-shape {
+  stroke-width: 3;
+}
+
+.cc-vehicle-seat-driver .cc-vehicle-seat-shape {
+  fill: #174a3c;
+  stroke: #174a3c;
+}
+
+.cc-vehicle-seat-occupied .cc-vehicle-seat-shape {
+  fill: #2563eb;
+  stroke: #1d4ed8;
+}
+
+.cc-vehicle-seat-available .cc-vehicle-seat-shape {
+  fill: #f0fdf4;
+  stroke: #65a30d;
+}
+
+.cc-vehicle-seat-blocked .cc-vehicle-seat-shape {
+  fill: #e5e7eb;
+  stroke: #9ca3af;
+  stroke-dasharray: 5 4;
+}
+
+.cc-vehicle-seat-indicator {
+  fill: #fff;
+  opacity: 0.9;
+}
+
+.cc-vehicle-seat-available .cc-vehicle-seat-indicator {
+  fill: #65a30d;
+}
+
+.cc-vehicle-seat-cross {
+  fill: none;
+  stroke: #6b7280;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.cc-steering-wheel circle,
+.cc-steering-wheel path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3;
+}
+
+.cc-steering-wheel .cc-steering-hub {
+  fill: #fff;
+  stroke: none;
+}
+
+.cc-vehicle-caption {
+  margin: 8px 0;
+  color: #52746a;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.cc-vehicle-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 10px;
   color: #62796f;
   font-size: 0.72rem;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.cc-vehicle-legend-item {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.cc-legend-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid;
+  border-radius: 3px;
+}
+
+.cc-legend-driver {
+  background: #174a3c;
+  border-color: #174a3c;
+}
+
+.cc-legend-occupied {
+  background: #2563eb;
+  border-color: #1d4ed8;
+}
+
+.cc-legend-available {
+  background: #f0fdf4;
+  border-color: #65a30d;
+}
+
+.cc-legend-blocked {
+  background: #e5e7eb;
+  border-color: #9ca3af;
 }
 
 .cc-seat-count {

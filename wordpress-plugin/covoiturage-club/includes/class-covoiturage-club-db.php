@@ -342,12 +342,26 @@ final class Covoiturage_Club_DB
         return false;
     }
 
+    private function remove_cancelled_participations($member_id, $date)
+    {
+        $passengers = $this->table('passengers');
+        $trips = $this->table('trips');
+        $this->wpdb->query(
+            $this->wpdb->prepare(
+                "DELETE FROM $passengers WHERE member_id = %d AND trip_id IN (SELECT id FROM $trips WHERE trip_date = %s AND status = 'cancelled')",
+                $member_id,
+                $date
+            )
+        );
+    }
+
     public function create_trip($driver_id, $date, $period, $seats)
     {
         $driver = $this->get_member($driver_id);
         if (!$driver || !$this->period_allowed($driver['availability'], $period)) {
             return new WP_Error('UNAVAILABLE_PERIOD', 'Vous n’êtes pas disponible sur cette période.');
         }
+        $this->remove_cancelled_participations($driver_id, $date);
         if ($this->trip_has_conflict($driver_id, $date, 0, $period)) {
             return new WP_Error('ALREADY_BOOKED', 'Vous avez déjà un trajet ou une place réservée sur cette période.');
         }
@@ -380,7 +394,7 @@ final class Covoiturage_Club_DB
         return $this->get_trip($trip_id);
     }
 
-    public function assign_waitlist_to_trip($trip_id)
+    public function assign_waitlist_to_trip($trip_id, $exclude_member_id = 0)
     {
         $trip = $this->get_trip($trip_id);
         if (!$trip || $trip['status'] !== 'active') {
@@ -388,7 +402,7 @@ final class Covoiturage_Club_DB
         }
 
         foreach ($this->get_waitlist($trip['trip_date']) as $entry) {
-            if ((int) $entry['member_id'] === (int) $trip['driver_id']) {
+            if ((int) $entry['member_id'] === (int) $trip['driver_id'] || (int) $entry['member_id'] === (int) $exclude_member_id) {
                 continue;
             }
             $requested_period = isset($entry['period']) ? $entry['period'] : 'full_day';
@@ -432,6 +446,7 @@ final class Covoiturage_Club_DB
         if (!$member || !$this->period_allowed($member['availability'], $trip['period'])) {
             return new WP_Error('UNAVAILABLE_PERIOD', 'Vous n’êtes pas disponible sur cette période.');
         }
+        $this->remove_cancelled_participations($member_id, $trip['trip_date']);
 
         $passengers = $this->table('passengers');
         $existing = $this->wpdb->get_var(
@@ -496,6 +511,10 @@ final class Covoiturage_Club_DB
 
     public function leave_trip($trip_id, $member_id)
     {
+        $trip = $this->get_trip($trip_id);
+        if (!$trip) {
+            return new WP_Error('TRIP_NOT_FOUND', 'Ce trajet n’existe pas.');
+        }
         $passengers = $this->table('passengers');
         $this->wpdb->delete(
             $passengers,
@@ -505,7 +524,13 @@ final class Covoiturage_Club_DB
         if (!$this->wpdb->rows_affected) {
             return new WP_Error('NOT_JOINED', 'Vous n’avez pas réservé cette place.');
         }
-        $this->assign_waitlist_to_trip($trip_id);
+        $waitlist = $this->table('waitlist');
+        $this->wpdb->delete(
+            $waitlist,
+            array('trip_date' => $trip['trip_date'], 'member_id' => $member_id),
+            array('%s', '%d')
+        );
+        $this->assign_waitlist_to_trip($trip_id, $member_id);
         return true;
     }
 

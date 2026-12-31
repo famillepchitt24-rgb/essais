@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Covoiturage du club
  * Description: Application privée de covoiturage pour les adhérents d’un club.
- * Version: 1.5.6
+ * Version: 1.5.7
  * Requires at least: 6.0
  * Requires PHP: 8.0
  * Author: Club
@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('COVOITURAGE_CLUB_VERSION', '1.5.6');
+define('COVOITURAGE_CLUB_VERSION', '1.5.7');
 define('COVOITURAGE_CLUB_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('COVOITURAGE_CLUB_PLUGIN_URL', plugin_dir_url(__FILE__));
 
@@ -401,10 +401,15 @@ function covoiturage_club_handle_post()
 
     if ($action === 'leave_trip') {
         $trip_id = isset($_POST['trip_id']) ? absint($_POST['trip_id']) : 0;
+        $trip = covoiturage_club_db()->get_trip($trip_id);
+        if (!$trip) {
+            covoiturage_club_fail('Ce trajet n’existe pas.', 404);
+        }
         $result = covoiturage_club_db()->leave_trip($trip_id, (int) $member['id']);
         if (is_wp_error($result)) {
             covoiturage_club_fail_wp_error($result);
         }
+        unset($_SESSION['covoiturage_choices_confirmed'][$trip['trip_date']]);
         covoiturage_club_redirect();
     }
 
@@ -419,10 +424,15 @@ function covoiturage_club_handle_post()
 
     if ($action === 'delete_trip') {
         $trip_id = isset($_POST['trip_id']) ? absint($_POST['trip_id']) : 0;
+        $trip = covoiturage_club_db()->get_trip($trip_id);
+        if (!$trip) {
+            covoiturage_club_fail('Ce trajet n’existe pas.', 404);
+        }
         $result = covoiturage_club_db()->delete_trip($trip_id, (int) $member['id']);
         if (is_wp_error($result)) {
             covoiturage_club_fail_wp_error($result);
         }
+        unset($_SESSION['covoiturage_choices_confirmed'][$trip['trip_date']]);
         covoiturage_club_redirect();
     }
 
@@ -1007,7 +1017,7 @@ function covoiturage_club_render_trip_details($trip, $member)
         }
     }
     $is_cancelled = $trip['status'] === 'cancelled';
-    $direct_seat_choice = $is_passenger && !$is_cancelled && $current_passenger && !empty($current_passenger['seat_key']);
+    $direct_seat_choice = $is_passenger && $current_passenger && !empty($current_passenger['seat_key']);
     $can_join = !$is_cancelled && !$is_driver && !$is_passenger && $available > 0
         && $member['travel_mode'] !== 'direct'
         && $db->period_allowed($member['availability'], $trip['period'])
@@ -1028,6 +1038,12 @@ function covoiturage_club_render_trip_details($trip, $member)
                 <?php covoiturage_club_form_hidden('reactivate_trip'); ?>
                 <input type="hidden" name="trip_id" value="<?php echo (int) $trip['id']; ?>">
                 <button class="cc-button cc-button-primary" type="submit">Reproposer le trajet</button>
+            </form>
+        <?php elseif ($is_passenger) : ?>
+            <form method="post">
+                <?php covoiturage_club_form_hidden('leave_trip'); ?>
+                <input type="hidden" name="trip_id" value="<?php echo (int) $trip['id']; ?>">
+                <button class="cc-button cc-button-quiet" type="submit">Je me désiste</button>
             </form>
         <?php else : ?>
             <button class="cc-button cc-button-quiet" type="button" disabled>Trajet annulé</button>
